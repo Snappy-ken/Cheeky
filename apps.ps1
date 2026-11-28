@@ -114,6 +114,37 @@ function Get-HistoryDaysToFill([DateTime]$Today, [DateTime]$Since, [int]$Max = 6
     }
 }
 
+# Time online for one update: each app NAME gets the update's seconds once, even when several
+# programs share the name (two WebView2 versions, or the same program seen with and without its
+# path), and never more than the day has had so far. Most connections = the name's total.
+function Add-AppTimeOnline([hashtable]$Today, $Apps, [double]$Dt, [double]$NowMs, [double]$DaySoFarSec) {
+    $byName = @{}
+    foreach ($a in $Apps) {
+        if (-not $byName.ContainsKey($a.name)) { $byName[$a.name] = @{ conns = 0; exe = $a.exe } }
+        $byName[$a.name].conns += [int]$a.conns
+    }
+    foreach ($n in $byName.Keys) {
+        if (-not $Today.ContainsKey($n)) { $Today[$n] = @{ seconds = 0.0; firstSeen = $NowMs; lastSeen = $NowMs; peakConns = 0; exe = $byName[$n].exe } }
+        $d = $Today[$n]
+        $d.seconds = [math]::Min([double]$d.seconds + $Dt, $DaySoFarSec)
+        $d.lastSeen = $NowMs
+        if ($byName[$n].conns -gt [int]$d.peakConns) { $d.peakConns = $byName[$n].conns }
+    }
+}
+
+# Times counted before Add-AppTimeOnline existed could be double: no app can have been online
+# longer than from midnight to when it was last seen.
+function Repair-AppTimeOnline([hashtable]$Daily) {
+    foreach ($day in $Daily.Keys) {
+        $start = ([DateTimeOffset][datetime]::ParseExact($day, 'yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture)).ToUnixTimeMilliseconds()
+        foreach ($d in $Daily[$day].Values) {
+            if (-not $d.lastSeen) { continue }
+            $cap = [math]::Min(86400.0, [math]::Max(0.0, ([double]$d.lastSeen - $start) / 1000))
+            if ([double]$d.seconds -gt $cap) { $d.seconds = $cap }
+        }
+    }
+}
+
 function Read-AppUsageFile([string]$Path) {
     $saved = Read-JsonFile $Path
     $days = @{}
@@ -138,6 +169,7 @@ function Start-AppMonitor($S, [string]$Root) {
         foreach ($a in @($day.Keys)) { $day[$a] = ConvertTo-Hashtable $day[$a] }
         $daily[$d] = $day
     }
+    Repair-AppTimeOnline $daily
     $names = (Read-AppUsageFile (Join-Path $dataDir 'app-usage.json')).names
 
     $api = $null
@@ -246,13 +278,7 @@ function Start-AppMonitor($S, [string]$Root) {
             $lastTick = $now
             if (-not $daily.ContainsKey($dayKey)) { $daily[$dayKey] = @{} }
             $today = $daily[$dayKey]
-            foreach ($a in $apps.Values) {
-                if (-not $today.ContainsKey($a.name)) { $today[$a.name] = @{ seconds = 0.0; firstSeen = $nowMs; lastSeen = $nowMs; peakConns = 0; exe = $a.exe } }
-                $d = $today[$a.name]
-                $d.seconds = [double]$d.seconds + $dt; $d.lastSeen = $nowMs
-                if ($a.conns -gt [int]$d.peakConns) { $d.peakConns = $a.conns }
-                $dirty = $true
-            }
+            if ($apps.Count) { Add-AppTimeOnline $today @($apps.Values) $dt $nowMs ($now - $now.Date).TotalSeconds; $dirty = $true }
 
             $list = foreach ($a in $apps.Values) {
                 $rem = foreach ($r in ($a.remotes.Values | Sort-Object { $_.count } -Descending)) {

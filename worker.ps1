@@ -35,13 +35,14 @@ function Start-RouterWorker($S, [string]$Root) {
     $next = @{ devices = [DateTime]::MinValue; health = [DateTime]::MinValue; sched = [DateTime]::MinValue; wifi = [DateTime]::MinValue; saveKnown = (Get-Date).AddMinutes(5)
                house = [DateTime]::MinValue; saveHouse = (Get-Date).AddMinutes(1) }
 
-    # Whole-house usage for the FUP board (house.ps1). $H holds what only this run knows: the
+    # Whole-house usage for the FUP board (house.ps1). $houseRun holds what only this run knows: the
     # laptop's adapter counters and the dashboard's own router traffic at the last reading.
+    # (Not "$H": PowerShell names ignore case, and the health check below uses $h.)
     $house = Read-HouseState $housePath
     if (-not $S.houseSettings) { $S.houseSettings = Read-FupSettings (Join-Path $dataDir 'fup-settings.json') }
     $S.houseDays = $house.days.Clone()
     $S.houseState = [ordered]@{ since = $house.since; last = $(if ($house.last) { $house.last.time }); error = $null; lost = @($house.lost) }
-    $H = @{ strikes = 0; lap = $null; io = $null; lastTry = $null; lastGood = $null; lastFail = $null; slow = $true; dirty = $false }
+    $houseRun = @{ strikes = 0; lap = $null; io = $null; lastTry = $null; lastGood = $null; lastFail = $null; slow = $true; dirty = $false }
 
 
     $saveSchedState = { Write-JsonFile $statePath ([ordered]@{ rules = $ruleState; blocked = @($W.schedBlocked) }) }
@@ -255,7 +256,7 @@ function Start-RouterWorker($S, [string]$Root) {
         $reading = @{ rx = $c.rx; tx = $c.tx; time = $now; boot = $boot }
         $lap = Get-LaptopCounters $ownMac
         $io = @{ resp = $script:RouterIo.resp; req = $script:RouterIo.req; n = $script:RouterIo.n }
-        $r = Update-HouseState $house $H $reading $lap $io {
+        $r = Update-HouseState $house $houseRun $reading $lap $io {
             # the count went down: read the router's uptime now (and share it) instead of trusting the minute-old one
             $u = Get-RouterUptime
             if ($null -eq $u) { return $null }
@@ -269,8 +270,8 @@ function Start-RouterWorker($S, [string]$Root) {
             $S.houseLive = $live
         }
         if ($r.reset) { $next.saveHouse = [DateTime]::MinValue }
-        if ($r.counted -or $r.lost) { $H.dirty = $true }
-        if (-not $r.counted -and $H.strikes) { return }   # a misread: nothing new to publish
+        if ($r.counted -or $r.lost) { $houseRun.dirty = $true }
+        if (-not $r.counted -and $houseRun.strikes) { return }   # a misread: nothing new to publish
         $S.houseDays = $house.days.Clone()
         $S.houseState = [ordered]@{ since = $house.since; last = $now; error = $null; lost = @($house.lost) }
 
@@ -282,9 +283,9 @@ function Start-RouterWorker($S, [string]$Root) {
             $msg = if ($lvl -ge 100) { "The house has used its whole $(Format-GB $sum.limit) FUP. Expect slower internet until it resets on $resets." }
                    else { "The house has used $(Format-GB $sum.used) of $(Format-GB $sum.limit). About $(Format-GB $sum.safePerDay) a day is safe until it resets on $resets." }
             Add-DashEvent $S 'fup' "FUP $lvl% used" $msg
-            $H.dirty = $true; $next.saveHouse = [DateTime]::MinValue
+            $houseRun.dirty = $true; $next.saveHouse = [DateTime]::MinValue
         }
-        if ($H.dirty -and (Get-Date) -ge $next.saveHouse) { Save-HouseState $housePath $house; $H.dirty = $false; $next.saveHouse = (Get-Date).AddMinutes(1) }
+        if ($houseRun.dirty -and (Get-Date) -ge $next.saveHouse) { Save-HouseState $housePath $house; $houseRun.dirty = $false; $next.saveHouse = (Get-Date).AddMinutes(1) }
     }
 
     while ($true) {
@@ -306,12 +307,12 @@ function Start-RouterWorker($S, [string]$Root) {
                 if ($now -ge $next.sched) { $next.sched = $now.AddSeconds(30); & $runSchedules }
                 if ($now -ge $next.health) { $next.health = $now.AddSeconds(60); $h = Get-RouterHealth; $h.time = Get-NowMs; $S.health = $h }
                 $fast = $S.houseViewedAt -and ((Get-NowMs) - [double]$S.houseViewedAt) -lt 15000
-                if ($now -ge $next.house -or ($fast -and $H.slow)) {
-                    $H.slow = -not $fast
+                if ($now -ge $next.house -or ($fast -and $houseRun.slow)) {
+                    $houseRun.slow = -not $fast
                     $next.house = $now.AddSeconds($(if ($fast) { 2 } else { 60 }))
                     try { & $houseTick }
                     catch {
-                        $H.lastTry = [double](Get-NowMs); $H.lastFail = $H.lastTry
+                        $houseRun.lastTry = [double](Get-NowMs); $houseRun.lastFail = $houseRun.lastTry
                         $S.houseState = [ordered]@{ since = $house.since; last = $(if ($house.last) { $house.last.time }); error = "$($_.Exception.Message)"; lost = @($house.lost) }
                         $next.house = (Get-Date).AddSeconds($(if ($fast) { 10 } else { 60 }))
                     }

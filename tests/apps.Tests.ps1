@@ -21,6 +21,41 @@ Describe 'Get-DataSince' {
     }
 }
 
+Describe 'Add-AppTimeOnline' {
+    $t = 1795864800000
+    It 'counts an app once per update even when two programs share its name' {
+        $today = @{}
+        $apps = @(@{ name = 'Microsoft Edge WebView2'; exe = 'msedgewebview2'; conns = 2 }, @{ name = 'Microsoft Edge WebView2'; exe = 'msedgewebview2'; conns = 3 })
+        Add-AppTimeOnline $today $apps 5 $t 50000
+        $today['Microsoft Edge WebView2'].seconds | Should Be 5
+        $today['Microsoft Edge WebView2'].peakConns | Should Be 5
+    }
+    It 'adds to the time already counted today' {
+        $today = @{ 'Spotify' = @{ seconds = 100.0; firstSeen = 1; lastSeen = 2; peakConns = 1; exe = 'Spotify' } }
+        Add-AppTimeOnline $today @(@{ name = 'Spotify'; exe = 'Spotify'; conns = 1 }) 5 $t 50000
+        $today['Spotify'].seconds | Should Be 105; $today['Spotify'].firstSeen | Should Be 1; $today['Spotify'].lastSeen | Should Be $t
+    }
+    It 'never counts more time than the day has had' {
+        $today = @{ 'Spotify' = @{ seconds = 49998.0; firstSeen = 1; lastSeen = 2; peakConns = 1; exe = 'Spotify' } }
+        Add-AppTimeOnline $today @(@{ name = 'Spotify'; exe = 'Spotify'; conns = 1 }) 5 $t 50000
+        $today['Spotify'].seconds | Should Be 50000
+    }
+}
+
+Describe 'Repair-AppTimeOnline' {
+    $noon = ([DateTimeOffset][datetime]'2026-11-28 12:01').ToUnixTimeMilliseconds()
+    It 'cuts a time that is longer than midnight-to-last-seen' {
+        $daily = @{ '2026-11-28' = @{ 'loggy3-gui' = @{ seconds = 84600.0; firstSeen = 0; lastSeen = $noon; peakConns = 3; exe = 'loggy3-gui' } } }
+        Repair-AppTimeOnline $daily
+        $daily['2026-11-28']['loggy3-gui'].seconds | Should Be 43260
+    }
+    It 'leaves believable times alone' {
+        $daily = @{ '2026-11-28' = @{ 'Spotify' = @{ seconds = 3600.0; firstSeen = 0; lastSeen = $noon; peakConns = 1; exe = 'Spotify' } } }
+        Repair-AppTimeOnline $daily
+        $daily['2026-11-28']['Spotify'].seconds | Should Be 3600
+    }
+}
+
 Describe 'Get-HistoryDaysToFill' {
     $today = [datetime]'2026-11-28'
     It 'loads the 60 days Windows keeps when there was no reset' {
