@@ -7,9 +7,11 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 . (Join-Path $root 'common.ps1')
 . (Join-Path $root 'house.ps1')
+. (Join-Path $root 'phone.ps1')
 $dataDir = Join-Path $root 'data'
 $speedPath = Join-Path $dataDir 'speedtests.json'
 $fupPath = Join-Path $dataDir 'fup-settings.json'
+$phonesPath = Join-Path $dataDir 'phones.json'
 
 $S = [hashtable]::Synchronized(@{})
 $S.queue = New-Object 'System.Collections.Concurrent.ConcurrentQueue[object]'
@@ -48,6 +50,14 @@ function Send-Response($ctx, [string]$body, [string]$type = 'application/json', 
     $ctx.Response.OutputStream.Close()
 }
 function Send-Json($ctx, $obj, [int]$code = 200) { Send-Response $ctx (ConvertTo-Json -InputObject $obj -Depth 8 -Compress) 'application/json' $code }
+function Send-Bytes($ctx, [byte[]]$Bytes, [string]$type) {
+    $ctx.Response.StatusCode = 200
+    $ctx.Response.ContentType = $type
+    $ctx.Response.Headers.Add('Cache-Control', 'max-age=86400')
+    $ctx.Response.ContentLength64 = $Bytes.Length
+    $ctx.Response.OutputStream.Write($Bytes, 0, $Bytes.Length)
+    $ctx.Response.OutputStream.Close()
+}
 
 function Read-JsonBody($ctx) {
     $sr = New-Object IO.StreamReader($ctx.Request.InputStream, [Text.Encoding]::UTF8)
@@ -55,13 +65,17 @@ function Read-JsonBody($ctx) {
     if ($t) { $t | ConvertFrom-Json } else { $null }
 }
 
-# Only our own page may change things: other websites open in the browser can't add
-# this custom header to a cross-origin request.
+# Only our own page may change things: other websites open in the browser can't add this custom
+# header to a cross-origin request, and the page must be talking to the address it came from
+# (localhost on the laptop, the laptop's Wi-Fi address on a phone).
 function Test-TrustedRequest($ctx) {
     $origin = $ctx.Request.Headers['Origin']
     $ctx.Request.HttpMethod -eq 'POST' -and $ctx.Request.Headers['X-Dashboard'] -eq '1' -and
-        (-not $origin -or $origin -eq "http://localhost:$Port")
+        (-not $origin -or $origin -eq "http://$($ctx.Request.Headers['Host'])")
 }
+
+# The address a phone on the Wi-Fi uses to reach this laptop.
+function Get-PhoneUrls { $ip = $S.status.ip; if ($ip) { , @("http://$($ip):$Port") } else { , @() } }
 
 function Invoke-WorkerCommand($cmd, [int]$TimeoutSec = 120) {
     $id = [guid]::NewGuid().ToString('N')
@@ -77,10 +91,28 @@ function Invoke-WorkerCommand($cmd, [int]$TimeoutSec = 120) {
     @{ ok = $false; error = 'The router took too long to answer.' }
 }
 
-$listener = New-Object System.Net.HttpListener
-$listener.Prefixes.Add("http://localhost:$Port/")
-$listener.Start()
-Write-Host "Wi-Fi Dashboard running at http://localhost:$Port/  (Ctrl+C to stop)" -ForegroundColor Cyan
+# Listens on the whole network once phone access is set up (setup-phone-access.ps1 reserves the
+# address for this Windows user); otherwise only this laptop can connect.
+function Open-Listener([int]$Port) {
+    $l = New-Object System.Net.HttpListener
+    $l.Prefixes.Add("http://+:$Port/")
+    try { $l.Start(); return @{ listener = $l; lan = $true } } catch { try { $l.Close() } catch {} }
+    $l = New-Object System.Net.HttpListener
+    $l.Prefixes.Add("http://localhost:$Port/")
+    $l.Start()
+    @{ listener = $l; lan = $false }
+}
+$opened = Open-Listener $Port
+$listener = $opened.listener; $lanAccess = $opened.lan; $rebind = $false
+$phones = @(Read-Phones $phonesPath); $pairing = $null
+# All an unpaired phone may load: the page (which shows the pairing screen), its icons, and pairing.
+$openPaths = @('/', '/index.html', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png', '/api/whoami', '/api/phone/pair')
+$manifest = ConvertTo-Json -Compress ([ordered]@{
+    name = 'Wi-Fi Dashboard'; short_name = 'Wi-Fi'; start_url = '/'; scope = '/'; display = 'standalone'
+    background_color = '#04070f'; theme_color = '#04070f'
+    icons = @([ordered]@{ src = '/icon-192.png'; sizes = '192x192'; type = 'image/png' }, [ordered]@{ src = '/icon-512.png'; sizes = '512x512'; type = 'image/png' })
+})
+Write-Host "Wi-Fi Dashboard running at http://localhost:$Port/$(if ($lanAccess) { ' - paired phones on the Wi-Fi can connect too' })  (Ctrl+C to stop)" -ForegroundColor Cyan
 
 try {
     while ($listener.IsListening) {
@@ -88,7 +120,63 @@ try {
         try {
             $path = $ctx.Request.Url.AbsolutePath
             if ($env:WIFIDASH_TRACE) { Write-Host "$(Get-Date -f HH:mm:ss.fff) -> $path" }
+            # Who is asking: this laptop, a paired phone on the home network, or someone to turn away.
+            $kind = Get-RequestOrigin "$($ctx.Request.RemoteEndPoint.Address)" $ctx.Request.Headers['Host']
+            if ($kind -eq 'deny') { Send-Json $ctx @{ error = 'forbidden' } 403; continue }
+            $isLocal = $kind -eq 'local'
+            $phone = if ($isLocal) { $null } else { Find-Phone $phones ([string]$ctx.Request.Cookies['wd_token'].Value) }
+            if (-not $isLocal -and -not $phone -and $openPaths -notcontains $path) { Send-Json $ctx @{ error = 'This phone is not paired yet.'; unpaired = $true } 401; continue }
             switch ($path) {
+                '/api/whoami' {
+                    Send-Json $ctx ([ordered]@{ local = $isLocal; paired = [bool]$phone; phone = $(if ($phone) { $phone.name }); lan = $lanAccess; urls = (Get-PhoneUrls) })
+                }
+                '/api/phone/list' {
+                    if (-not $isLocal) { Send-Json $ctx @{ error = 'forbidden' } 403; break }
+                    Send-Json $ctx ([ordered]@{ lan = $lanAccess; urls = (Get-PhoneUrls); phones = @($phones | ForEach-Object { [ordered]@{ id = $_.id; name = $_.name; created = $_.created } }) })
+                }
+                '/api/phone/code' {
+                    if (-not $isLocal -or -not (Test-TrustedRequest $ctx)) { Send-Json $ctx @{ error = 'forbidden' } 403; break }
+                    $pairing = New-PairingSession (Get-NowMs)
+                    Send-Json $ctx ([ordered]@{ ok = $true; code = $pairing.code; expires = $pairing.expires; urls = (Get-PhoneUrls) })
+                }
+                '/api/phone/pair' {
+                    if (-not (Test-TrustedRequest $ctx)) { Send-Json $ctx @{ error = 'forbidden' } 403; break }
+                    $b = Read-JsonBody $ctx
+                    $res = Test-PairingCode $pairing ([string]$b.code) (Get-NowMs)
+                    if ($res -ne 'ok') {
+                        $msg = switch ($res) {
+                            'wrong' { "That code isn't right. Check the code on the laptop." }
+                            'locked' { 'Too many wrong codes. Make a new code on the laptop.' }
+                            'expired' { 'That code has run out. Make a new one on the laptop.' }
+                            default { "No code is waiting. On the laptop, open 'Open on your phone' first." }
+                        }
+                        Send-Json $ctx @{ ok = $false; error = $msg }; break
+                    }
+                    $tok = New-DeviceToken
+                    $phones = @(Add-Phone $phones ([string]$b.name) $tok (Get-NowMs))
+                    Save-Phones $phonesPath $phones
+                    $ctx.Response.Headers.Add('Set-Cookie', "wd_token=$tok; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict")
+                    Add-DashEvent $S 'phone' 'Phone paired' "$($phones[-1].name) can now open the dashboard on the Wi-Fi."
+                    Send-Json $ctx @{ ok = $true; message = 'Paired.' }
+                }
+                '/api/phone/remove' {
+                    if (-not $isLocal -or -not (Test-TrustedRequest $ctx)) { Send-Json $ctx @{ error = 'forbidden' } 403; break }
+                    $phones = @(Remove-Phone $phones ([string](Read-JsonBody $ctx).id))
+                    Save-Phones $phonesPath $phones
+                    Send-Json $ctx @{ ok = $true; message = 'Phone removed. It can no longer open the dashboard.' }
+                }
+                '/api/phone/setup' {
+                    if (-not $isLocal -or -not (Test-TrustedRequest $ctx)) { Send-Json $ctx @{ error = 'forbidden' } 403; break }
+                    $nets = (@(@($S.wifi | ForEach-Object { $_.ssid }) + @($S.status.ssid)) | Where-Object { $_ } | Sort-Object -Unique) -join ','
+                    try {
+                        $p = Start-Process powershell.exe -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$(Join-Path $root 'setup-phone-access.ps1')`"", '-Port', $Port, '-Networks', "`"$nets`"") -WindowStyle Hidden -Wait -PassThru
+                        if ($p.ExitCode -eq 0) { $rebind = $true; Send-Json $ctx @{ ok = $true; message = 'Phone access is on.' } }
+                        else { Send-Json $ctx @{ ok = $false; error = "Setup didn't finish (was the Windows prompt declined?) $(Get-Content (Join-Path $dataDir 'phone-access-setup.log') -Raw -ErrorAction SilentlyContinue)" } }
+                    } catch { Send-Json $ctx @{ ok = $false; error = "Setup was cancelled: $($_.Exception.Message)" } }
+                }
+                '/manifest.webmanifest' { Send-Response $ctx $manifest 'application/manifest+json' }
+                '/icon-192.png' { Send-Bytes $ctx ([IO.File]::ReadAllBytes((Join-Path $root 'icon-192.png'))) 'image/png' }
+                '/icon-512.png' { Send-Bytes $ctx ([IO.File]::ReadAllBytes((Join-Path $root 'icon-512.png'))) 'image/png' }
                 '/api/status' {
                     $st = $S.status
                     Send-Json $ctx ([ordered]@{ status = $st; currentOutage = $S.currentOutage; error = $S.collectorError })
@@ -219,6 +307,12 @@ try {
             }
         } catch {
             try { Send-Json $ctx @{ error = $_.Exception.Message } 500 } catch {}
+        }
+        if ($rebind) {
+            # phone access was just switched on: start listening on the network too
+            $rebind = $false
+            $listener.Stop(); $listener.Close()
+            $opened = Open-Listener $Port; $listener = $opened.listener; $lanAccess = $opened.lan
         }
     }
 } finally {

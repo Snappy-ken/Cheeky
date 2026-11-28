@@ -5,6 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark light">
 <title>Wi-Fi Dashboard</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" type="image/png" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<meta name="theme-color" content="#04070f">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Wi-Fi">
 <script>
   // apply the saved theme before anything paints, so there's no flash
   (function () {
@@ -485,6 +492,20 @@ details[open] summary .chev{transform:rotate(90deg);color:var(--accent)}
 .pal-empty{padding:28px;text-align:center;color:var(--muted)}
 .pal-foot{display:flex;gap:16px;flex-wrap:wrap;padding:10px 18px;border-top:1px solid var(--line);font-size:12px;color:var(--muted)}
 .help{padding:22px}
+/* phones: pairing screen (unpaired phone) and "Open on your phone" (laptop) */
+.gate{position:fixed;inset:0;z-index:200;display:grid;place-items:center;padding:20px 16px;overflow:auto;background:var(--bg)}
+.gate[hidden]{display:none}
+.gate-in{width:min(420px,100%);padding:24px;border-radius:18px;border:1px solid var(--line-2);background:var(--panel-solid);box-shadow:var(--shadow)}
+.gate-in h1{font-size:22px;margin:12px 0 6px}
+.gate-in .form{flex-direction:column;align-items:stretch}
+.gate-in input{width:100%}
+.gate-in #gateCode{font:600 26px var(--mono);letter-spacing:.2em;text-align:center;height:54px}
+.code-big{font:600 36px/1.1 var(--mono);letter-spacing:.14em;color:var(--accent)}
+.url-big{font:600 16px var(--mono);overflow-wrap:anywhere;color:var(--ink)}
+.steps{margin:0;padding-left:20px;display:grid;gap:16px;color:var(--ink-2);font-size:14px}
+.steps li::marker{color:var(--accent);font-weight:600}
+.plist{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:8px}
+.plist li{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;font-size:14px}
 .help-h{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
 .keys{display:grid;grid-template-columns:auto 1fr;gap:12px 20px;margin:0;align-items:center}
 .keys dt{display:flex;gap:4px;align-items:center;justify-content:flex-end}
@@ -584,6 +605,7 @@ details[open] summary .chev{transform:rotate(90deg);color:var(--accent)}
       <div class="live"><span id="dot" class="pulse"></span><span id="liveText">Connecting…</span></div>
       <button class="search" id="palBtn" type="button" aria-label="Search and commands (Ctrl+K)"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg><span>Search</span><kbd class="kbd">Ctrl K</kbd></button>
       <div class="tools">
+        <button class="btn icon" id="phoneBtn" type="button" title="Open on your phone" aria-label="Open on your phone"><svg class="i" aria-hidden="true"><use href="#i-phone"/></svg></button>
         <button class="btn icon" id="themeBtn" type="button" title="Theme (T)" aria-label="Switch to light theme"><svg class="i" aria-hidden="true"><use href="#i-sun"/></svg></button>
         <button class="btn icon" id="fxBtn" type="button" title="Motion &amp; effects" aria-label="Motion and effects" aria-pressed="true"><svg class="i" aria-hidden="true"><use href="#i-sparkles"/></svg></button>
         <button class="btn icon" id="helpBtn" type="button" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts"><svg class="i" aria-hidden="true"><use href="#i-keyboard"/></svg></button>
@@ -1043,6 +1065,25 @@ details[open] summary .chev{transform:rotate(90deg);color:var(--accent)}
     <div class="pal-foot"><span><kbd class="kbd">↑</kbd> <kbd class="kbd">↓</kbd> move</span><span><kbd class="kbd">Enter</kbd> run</span><span><kbd class="kbd">Ctrl</kbd> + <kbd class="kbd">K</kbd> open from anywhere</span></div>
   </div>
 </div>
+<div class="modal" id="phoneDlg" hidden>
+  <div class="dialog help" role="dialog" aria-modal="true" aria-labelledby="phoneT">
+    <div class="help-h"><h2 id="phoneT">Open on your phone</h2><button class="btn sm icon" id="phoneX" type="button" aria-label="Close"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+    <div id="phoneBody"><p class="sub">Loading…</p></div>
+  </div>
+</div>
+<div class="gate" id="pairGate" hidden>
+  <div class="gate-in" role="dialog" aria-labelledby="gateT">
+    <svg width="44" height="44" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="18.5" fill="none" stroke="#a36ef0" stroke-width="1.4" stroke-dasharray="3 5" opacity=".6"/><path d="M14.5 22.5a13.5 13.5 0 0 1 19 0M18 26.2a8.6 8.6 0 0 1 12 0M21.4 29.8a3.8 3.8 0 0 1 5.2 0" fill="none" stroke="#3dd9f5" stroke-width="2.4" stroke-linecap="round"/><circle cx="24" cy="33.6" r="1.9" fill="#3dd9f5"/></svg>
+    <h1 id="gateT">Pair this phone</h1>
+    <p class="sub">This dashboard is private. On the laptop, open <b>Open on your phone</b> (the phone button in the menu) and type the 6-digit code it shows.</p>
+    <div class="form">
+      <label class="field">Code<input type="text" id="gateCode" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="000000"></label>
+      <label class="field">Name this phone<input type="text" id="gateName" maxlength="40" value="My phone"></label>
+      <button class="btn primary" id="gateGo" type="button">Pair this phone</button>
+    </div>
+    <div class="err" id="gateErr"></div>
+  </div>
+</div>
 <div class="modal" id="help" hidden>
   <div class="dialog help" role="dialog" aria-modal="true" aria-labelledby="helpT">
     <div class="help-h"><h2 id="helpT">Keyboard shortcuts</h2><button class="btn sm icon" id="helpX" type="button" aria-label="Close"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button></div>
@@ -1072,6 +1113,7 @@ const TABS = [
   { id: 'laptop', name: 'Laptop', icon: 'laptop', desc: 'System health' },
 ];
 let hist = [], current = null, networks = [], devState = null, internet = null, usage = null;
+let me = { local: true, paired: false, lan: false, urls: [] };   // who is looking: this laptop, or a paired phone
 let apps = null, appsErr = null, appUsage = null, auApp = null, auTop = null, auDay = null, sys = null, sysErr = null, procSort = 'cpu';
 let lastEventId = 0, events = [], busy = false, eventsPrimed = false, activeTab = '';
 const appsOpen = new Set();
@@ -1151,7 +1193,12 @@ const mono = name => { const s = String(name || '?').replace(/^Windows service: 
 const avaColor = key => PAL4[hashStr(String(key)) % 4];
 
 /* =================================================================== server calls */
-async function getJSON(url){ const r = await fetch(url, { cache: 'no-store' }); const j = await r.json(); if (j && j.error && r.status >= 400) throw new Error(j.error); return j; }
+async function getJSON(url){
+  const r = await fetch(url, { cache: 'no-store' }); const j = await r.json();
+  if (r.status === 401 && j && j.unpaired) showGate();   // this phone was removed on the laptop
+  if (j && j.error && r.status >= 400) throw new Error(j.error);
+  return j;
+}
 async function post(url, body){
   const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Dashboard': '1' }, body: JSON.stringify(body) });
   return r.json();
@@ -1663,6 +1710,7 @@ function paletteItems(){
   items.push(
     { group: 'Actions', label: 'Run a speed test', icon: 'zap', run: () => goTo('internet', () => { if (!$('stGo').disabled) $('stGo').click(); }) },
     { group: 'Actions', label: "Enter Safaricom's FUP figure", sub: 'Used so far this cycle', icon: 'home', run: () => goTo('fup', () => focusField('fupUsedIn')) },
+    ...(me.local ? [{ group: 'Actions', label: 'Open on your phone', sub: 'Pair a phone on the Wi-Fi', icon: 'phone', run: openPhone }] : []),
     { group: 'Actions', label: `Switch to ${prefs.theme === 'dark' ? 'light' : 'dark'} theme`, icon: prefs.theme === 'dark' ? 'sun' : 'moon', hint: 'T', run: toggleTheme },
     { group: 'Actions', label: `${fxOn() ? 'Turn off' : 'Turn on'} motion & effects`, icon: 'sparkles', run: toggleFx },
     { group: 'Actions', label: 'Change Wi-Fi name', icon: 'wifi', run: () => goTo('devices', () => focusField('nm1')) },
@@ -1730,7 +1778,7 @@ $('help').addEventListener('mousedown', e => { if (e.target === $('help')) close
 $('help').addEventListener('keydown', e => { if (e.key === 'Escape' || e.key === 'Tab'){ e.preventDefault(); if (e.key === 'Escape') closeHelp(); } });
 addEventListener('keydown', e => {
   if ((e.key === 'k' || e.key === 'K') && (e.ctrlKey || e.metaKey)){ e.preventDefault(); if ($('palette').hidden) openPalette(); else closePalette(); return; }
-  if (!$('palette').hidden || !$('help').hidden) return;
+  if (!$('palette').hidden || !$('help').hidden || !$('phoneDlg').hidden || !$('pairGate').hidden) return;
   const tg = e.target, typing = tg && (tg.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(tg.tagName));
   if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.key === '/'){ e.preventDefault(); openPalette(); }
@@ -1905,7 +1953,7 @@ function renderDevices(){
   }
   if (!$('nm1').value && nets.length) $('nm1').placeholder = nets[0].ssid;
 }
-const EVT = { newdevice: ['new', 'good'], outage: ['wifi', 'warn'], schedule: ['clock', 'acc'], wifi: ['key', 'acc'], fup: ['home', 'warn'] };
+const EVT = { newdevice: ['new', 'good'], outage: ['wifi', 'warn'], schedule: ['clock', 'acc'], wifi: ['key', 'acc'], fup: ['home', 'warn'], phone: ['phone', 'acc'] };
 function renderFeed(){
   if (!events.length) return;
   setHTML($('feed'), events.slice().reverse().slice(0, 50).map(e => {
@@ -2450,6 +2498,76 @@ $('fupSave').addEventListener('click', () => {
 });
 $('fupClear').addEventListener('click', () => saveFup({ clearAdjust: true }));
 
+/* =================================================================== phones */
+// On the laptop: "Open on your phone" shows the address and a 6-digit code, and lists paired phones.
+// On a phone that isn't paired yet: a full-screen pairing form instead of the dashboard.
+let phonePrev = null, phoneCode = null, phoneTick = 0;
+function showGate(){ if (!$('pairGate').hidden) return; $('pairGate').hidden = false; setTimeout(() => $('gateCode').focus(), 50); }
+async function pairThisPhone(){
+  $('gateErr').textContent = ''; $('gateGo').disabled = true;
+  try {
+    const r = await post('/api/phone/pair', { code: $('gateCode').value, name: $('gateName').value });
+    if (!r.ok) throw new Error(r.error || "Couldn't pair");
+    location.reload();
+  } catch (e) { $('gateErr').textContent = e.message; }
+  finally { $('gateGo').disabled = false; }
+}
+$('gateGo').addEventListener('click', pairThisPhone);
+$('gateCode').addEventListener('keydown', e => { if (e.key === 'Enter') pairThisPhone(); });
+
+async function openPhone(){ phonePrev = document.activeElement; $('phoneDlg').hidden = false; $('phoneX').focus(); phoneCode = null; await renderPhone(true); }
+function closePhone(){ $('phoneDlg').hidden = true; clearInterval(phoneTick); if (phonePrev && phonePrev.focus) phonePrev.focus(); }
+async function renderPhone(newCode){
+  clearInterval(phoneTick);
+  let list;
+  try { list = await getJSON('/api/phone/list'); }
+  catch (e) { $('phoneBody').innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }
+  if (!list.lan){
+    $('phoneBody').innerHTML = `<p class="sub">Phone access is off. Switching it on lets phones on your Wi-Fi reach this laptop; only phones you pair here get in. Windows will ask once for permission.</p>
+      <div class="form"><button class="btn primary" id="phoneSetup" type="button">${ic('phone')}Switch on phone access</button></div><div class="err" id="phoneErr"></div>`;
+    $('phoneSetup').addEventListener('click', async () => {
+      $('phoneSetup').disabled = true; $('phoneSetup').textContent = 'Approve the Windows prompt…';
+      try { const r = await post('/api/phone/setup', {}); if (!r.ok) throw new Error(r.error || 'Setup failed'); setTimeout(() => renderPhone(true), 1500); }
+      catch (e) { $('phoneErr').textContent = e.message; $('phoneSetup').disabled = false; $('phoneSetup').textContent = 'Try again'; }
+    });
+    return;
+  }
+  if (!(list.urls || []).length){   // just started, or not on the Wi-Fi: wait for the laptop's address
+    $('phoneBody').innerHTML = '<p class="sub">Finding this laptop\'s address on the Wi-Fi… (it needs to be connected to your Wi-Fi)</p>';
+    phoneTick = setTimeout(() => { if (!$('phoneDlg').hidden) renderPhone(newCode); }, 2000);
+    return;
+  }
+  if (newCode || !phoneCode){ try { phoneCode = await post('/api/phone/code', {}); } catch { phoneCode = null; } }
+  const url = list.urls[0];
+  const nets = (((devState || {}).wifi) || []).map(w => w.ssid).filter(Boolean);
+  const code = phoneCode && phoneCode.ok ? phoneCode.code.slice(0, 3) + ' ' + phoneCode.code.slice(3) : '—';
+  $('phoneBody').innerHTML = `<ol class="steps">
+      <li>Connect your phone to <b>${esc(nets.length ? nets.join(' or ') : 'your Wi-Fi')}</b>.</li>
+      <li>In the phone's browser, open<div class="url-big" style="margin-top:4px">${esc(url)}</div></li>
+      <li>Type this code on the phone<div class="code-big" style="margin-top:4px">${esc(code)}</div><div class="sub" id="phoneLeft"></div></li>
+      <li>Then, in the browser menu, tap <b>Add to Home screen</b> so it opens like an app.</li>
+    </ol>
+    <h3 class="h3" style="margin-top:18px">Paired phones</h3>
+    <ul class="plist">${(list.phones || []).length ? list.phones.map(p => `<li><span><b>${esc(p.name)}</b> <span class="sub">· paired ${esc(when(p.created))}</span></span><button class="btn sm" type="button" data-unpair="${esc(p.id)}">Remove</button></li>`).join('') : '<li class="sub">None yet.</li>'}</ul>
+    <div class="note">The address is this laptop's on your Wi-Fi. If the router ever gives the laptop a new one, open the new address and pair again. The laptop has to be on and awake.</div>`;
+  const tick = () => {
+    const left = phoneCode && phoneCode.ok ? Math.round((phoneCode.expires - Date.now()) / 1000) : 0;
+    const el = $('phoneLeft'); if (!el) return;
+    if (left > 0) el.textContent = `Works once, for ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')} more.`;
+    else { el.innerHTML = `Code expired. <button class="btn sm" type="button" id="phoneNew">New code</button>`; clearInterval(phoneTick); $('phoneNew').addEventListener('click', () => renderPhone(true)); }
+  };
+  tick(); phoneTick = setInterval(tick, 1000);
+}
+$('phoneBody').addEventListener('click', async e => {
+  const b = e.target.closest('[data-unpair]'); if (!b) return;
+  try { const r = await post('/api/phone/remove', { id: b.dataset.unpair }); if (!r.ok) throw new Error(r.error || 'Failed'); toast('Phone removed', r.message, 'good', 'check'); renderPhone(false); }
+  catch (e) { toast("Couldn't remove it", e.message, 'bad', 'alert'); }
+});
+$('phoneBtn').addEventListener('click', openPhone);
+$('phoneX').addEventListener('click', closePhone);
+$('phoneDlg').addEventListener('mousedown', e => { if (e.target === $('phoneDlg')) closePhone(); });
+$('phoneDlg').addEventListener('keydown', e => { if (e.key === 'Escape'){ e.preventDefault(); closePhone(); } });
+
 /* =================================================================== polling */
 function renderAll(){ renderStatus(); renderFup(); renderNetworks(); renderDevices(); renderInternet(); renderUsage(); renderApps(); renderAppUsage(); renderLaptop(); }
 async function pollStatus(){
@@ -2507,6 +2625,9 @@ applyPrefs();
 tickClock(); setInterval(tickClock, 1000);
 requestAnimationFrame(loop);
 (async () => {
+  try { me = await getJSON('/api/whoami'); } catch {}
+  if (!me.local && !me.paired){ showGate(); return; }   // a phone that isn't paired sees only the pairing form
+  if (!me.local) $('phoneBtn').hidden = true;           // pairing is managed from the laptop
   try {
     const h = await getJSON('/api/history');
     hist = (h || []).filter(Boolean).map(p => ({ t: p.t, rssi: p.rssi, pingNet: p.pingNet, pingGw: p.pingGw, down: p.down, up: p.up }));
