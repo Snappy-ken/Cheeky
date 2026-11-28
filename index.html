@@ -1,0 +1,2519 @@
+<!doctype html>
+<html lang="en" data-theme="dark" data-fx="on">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>Wi-Fi Dashboard</title>
+<script>
+  // apply the saved theme before anything paints, so there's no flash
+  (function () {
+    try {
+      var p = JSON.parse(localStorage.getItem('dashPrefs') || '{}'), r = document.documentElement;
+      r.dataset.theme = p.theme === 'light' ? 'light' : 'dark';
+      r.dataset.fx = (p.fx === false || matchMedia('(prefers-reduced-motion: reduce)').matches) ? 'off' : 'on';
+    } catch (e) {}
+  })();
+</script>
+<style>
+/* ================================================================ tokens */
+:root{
+  color-scheme:dark;
+  --bg:#04070f; --bg-glow-1:rgba(26,163,200,.20); --bg-glow-2:rgba(163,110,240,.16); --bg-grid:rgba(110,160,230,.055);
+  --panel:rgba(10,18,34,.74); --panel-2:rgba(15,25,46,.82); --panel-solid:#0b1322; --panel-hi:rgba(40,64,110,.28);
+  --field:rgba(3,8,18,.62); --line:rgba(120,175,255,.13); --line-2:rgba(120,190,255,.24); --grid:rgba(150,180,230,.10);
+  --ink:#eaf2ff; --ink-2:#bccadf; --muted:#8c9dba;
+  --accent:#3dd9f5; --accent-2:#a36ef0; --accent-ink:#021219;
+  /* chart series - validated for colour-blind separation on the dark surface */
+  --s1:#1aa3c8; --s2:#e0701c; --s3:#a36ef0; --s4:#26a876;
+  --good:#34d399; --warn:#fbbf24; --bad:#fb7185;
+  --glow:70%; --corner:rgba(61,217,245,.55);
+  --shadow:0 18px 40px -22px rgba(0,0,0,.85); --tip:rgba(5,10,20,.95);
+  --radius:16px; --ease:cubic-bezier(.2,.8,.2,1);
+  --font:Bahnschrift,"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;
+  --mono:"Cascadia Mono","Cascadia Code",Consolas,ui-monospace,monospace;
+}
+:root[data-theme=light]{
+  color-scheme:light;
+  --bg:#edf2f9; --bg-glow-1:rgba(8,145,178,.15); --bg-glow-2:rgba(147,51,234,.09); --bg-grid:rgba(20,60,120,.05);
+  --panel:rgba(255,255,255,.80); --panel-2:rgba(255,255,255,.93); --panel-solid:#ffffff; --panel-hi:rgba(8,145,178,.07);
+  --field:#ffffff; --line:rgba(15,45,90,.12); --line-2:rgba(15,45,90,.22); --grid:rgba(15,45,90,.08);
+  --ink:#0a1424; --ink-2:#2f3f58; --muted:#56667f;
+  --accent:#0e7490; --accent-2:#9333ea; --accent-ink:#ffffff;
+  --s1:#0891b2; --s2:#d97706; --s3:#9333ea; --s4:#059669;
+  --good:#047857; --warn:#b45309; --bad:#be123c;
+  --glow:26%; --corner:rgba(8,145,178,.45);
+  --shadow:0 14px 34px -22px rgba(15,40,80,.35); --tip:rgba(255,255,255,.97);
+}
+
+/* ================================================================ base */
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;min-height:100dvh;color:var(--ink);font:14.5px/1.5 var(--font);-webkit-font-smoothing:antialiased;
+  background:radial-gradient(1100px 700px at 4% -10%,var(--bg-glow-1),transparent 62%),
+             radial-gradient(1000px 680px at 104% 110%,var(--bg-glow-2),transparent 62%),var(--bg);
+  background-attachment:fixed}
+body::before{content:"";position:fixed;inset:0;z-index:-2;pointer-events:none;
+  background-image:linear-gradient(var(--bg-grid) 1px,transparent 1px),linear-gradient(90deg,var(--bg-grid) 1px,transparent 1px);
+  background-size:46px 46px;
+  -webkit-mask-image:radial-gradient(ellipse 85% 65% at 50% 0%,#000 25%,transparent 80%);mask-image:radial-gradient(ellipse 85% 65% at 50% 0%,#000 25%,transparent 80%)}
+#fx{position:fixed;inset:0;z-index:-1;pointer-events:none}
+h1,h2,h3{margin:0;font-weight:600}
+::selection{background:color-mix(in srgb,var(--accent) 35%,transparent)}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--ink) 16%,transparent);border-radius:10px;border:3px solid transparent;background-clip:padding-box}
+::-webkit-scrollbar-track{background:transparent}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:6px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.skip{position:fixed;left:12px;top:-60px;z-index:300;padding:10px 14px;border-radius:10px;background:var(--accent);color:var(--accent-ink);font-weight:600;text-decoration:none}
+.skip:focus{top:12px}
+.i{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.mono{font-family:var(--mono);font-size:12.5px}
+.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+.sub{color:var(--muted);font-size:13px}
+.eyebrow{font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--muted);font-weight:500;font-stretch:87.5%;line-height:1.4}
+.unit{font-size:14px;color:var(--muted);font-weight:400;margin-left:4px;letter-spacing:0}
+.note{font-size:12.5px;color:var(--muted);margin-top:14px;line-height:1.55;padding-left:12px;border-left:2px solid var(--line-2)}
+.err{color:var(--bad);font-size:13px;margin-top:10px}
+.ok{color:var(--good);font-size:13px;margin-top:10px}
+.err:empty,.ok:empty{display:none}
+kbd,.kbd{font:11px/1.6 var(--mono);padding:0 6px;border-radius:6px;border:1px solid var(--line-2);color:var(--muted);background:var(--field);white-space:nowrap}
+
+/* ================================================================ layout */
+.app{display:grid;grid-template-columns:236px minmax(0,1fr);min-height:100dvh}
+.side{position:sticky;top:0;height:100dvh;display:flex;flex-direction:column;gap:22px;padding:20px 14px 16px;z-index:20;
+  border-right:1px solid var(--line);
+  background:linear-gradient(180deg,color-mix(in srgb,var(--panel-solid) 84%,transparent),color-mix(in srgb,var(--panel-solid) 60%,transparent));
+  backdrop-filter:blur(18px) saturate(140%)}
+.brand{display:flex;align-items:center;gap:12px;padding:2px 8px;text-decoration:none;color:inherit}
+.logo{width:40px;height:40px;flex:none;filter:drop-shadow(0 0 10px color-mix(in srgb,var(--accent) var(--glow),transparent))}
+.brand b{display:block;font-size:15px;letter-spacing:.2em;font-weight:700;line-height:1.2}
+.brand span{display:block;font-size:10.5px;letter-spacing:.18em;text-transform:uppercase;color:var(--muted);font-stretch:87.5%}
+[data-fx=on] .lg-orbit{animation:spin 14s linear infinite;transform-origin:24px 24px}
+.nav{display:flex;flex-direction:column;gap:4px}
+.nav a{position:relative;display:flex;align-items:center;gap:12px;min-height:42px;padding:0 12px;border-radius:11px;color:var(--ink-2);text-decoration:none;font-weight:500;letter-spacing:.02em;transition:background .15s,color .15s,box-shadow .2s}
+.nav a:hover{background:var(--panel-hi);color:var(--ink)}
+.nav a.on{color:var(--ink);background:linear-gradient(90deg,color-mix(in srgb,var(--accent) 17%,transparent),color-mix(in srgb,var(--accent) 3%,transparent));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 24%,transparent)}
+.nav a.on .i{color:var(--accent);filter:drop-shadow(0 0 6px color-mix(in srgb,var(--accent) var(--glow),transparent))}
+.nav a.on::before{content:"";position:absolute;left:-14px;top:9px;bottom:9px;width:3px;border-radius:3px;background:var(--accent);box-shadow:0 0 12px var(--accent)}
+.nav .k{margin-left:auto}
+.badge{min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:var(--bad);color:#fff;font:600 11px/20px var(--font);text-align:center;box-shadow:0 0 12px -2px var(--bad)}
+.badge[hidden]{display:none}
+.nav .badge+.k{margin-left:6px}
+.nav .badge{margin-left:auto}
+.side-foot{margin-top:auto;display:flex;flex-direction:column;gap:10px}
+.live{display:flex;align-items:center;gap:9px;font:12px var(--mono);color:var(--muted);padding:9px 11px;border:1px solid var(--line);border-radius:11px;background:var(--field)}
+.pulse{width:8px;height:8px;border-radius:50%;background:var(--good);flex:none}
+[data-fx=on] .pulse{animation:pulse 2s infinite}
+.pulse.off{background:var(--bad);animation:none}
+@keyframes pulse{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--good) 60%,transparent)}70%{box-shadow:0 0 0 8px transparent}100%{box-shadow:0 0 0 0 transparent}}
+.search{display:flex;align-items:center;gap:10px;width:100%;height:40px;padding:0 11px;border-radius:11px;border:1px solid var(--line-2);background:var(--field);color:var(--muted);font:13px var(--font);cursor:pointer;transition:border-color .15s,box-shadow .2s,color .15s}
+.search:hover{border-color:var(--accent);color:var(--ink);box-shadow:0 0 18px -8px var(--accent)}
+.search .kbd{margin-left:auto}
+.tools{display:flex;gap:8px}
+.tools .btn{flex:1}
+
+.main{min-width:0;padding:0 28px 60px}
+.top{position:sticky;top:0;z-index:15;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;
+  margin:0 -28px 18px;padding:18px 28px 14px;border-bottom:1px solid var(--line);
+  background:color-mix(in srgb,var(--bg) 84%,transparent);backdrop-filter:blur(16px) saturate(140%)}
+.top h1{font-size:28px;letter-spacing:.01em;line-height:1.15}
+.top-r{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.top-r .chip{height:32px;padding:0 12px;font-size:12.5px}
+.top-r .chip b{font-weight:600;color:var(--ink)}
+a.chip{text-decoration:none;cursor:pointer;transition:border-color .2s,background .2s}
+a.chip:hover{background:color-mix(in srgb,var(--k,var(--accent)) 18%,transparent)}
+.ssid .of{font-size:15px;font-weight:500;color:var(--muted);letter-spacing:0;margin-left:10px}
+.flist{margin:0;padding-left:18px;display:grid;gap:8px;font-size:13px;line-height:1.55;color:var(--ink-2)}
+.flist li::marker{color:var(--accent)}
+
+.tab{display:none}.tab.on{display:block}
+.grid{display:grid;gap:16px;grid-template-columns:repeat(12,minmax(0,1fr))}
+.c3{grid-column:span 3}.c4{grid-column:span 4}.c5{grid-column:span 5}.c6{grid-column:span 6}.c7{grid-column:span 7}.c8{grid-column:span 8}.c12{grid-column:span 12}
+@media (max-width:1180px){.c3{grid-column:span 6}.c4,.c5,.c7,.c8{grid-column:span 12}}
+@media (max-width:1000px){
+  .app{grid-template-columns:1fr}
+  .side{height:auto;flex-direction:row;align-items:center;gap:12px;padding:10px 14px;border-right:0;border-bottom:1px solid var(--line);overflow-x:auto}
+  .brand span{display:none}
+  .nav{flex-direction:row;gap:2px}
+  .nav a{padding:0 10px;min-height:38px}
+  .nav .k,.side-foot .live,.search span,.search .kbd{display:none}
+  .nav a.on::before{left:10px;right:10px;top:auto;bottom:-11px;width:auto;height:2px}
+  .side-foot{margin:0 0 0 auto;flex-direction:row;align-items:center}
+  .search{width:40px;justify-content:center;padding:0}
+  .tools .btn{flex:none}
+  .main{padding:0 16px 48px}
+  .top{position:static;margin:0 -16px 16px;padding:14px 16px}
+}
+@media (max-width:820px){.c6{grid-column:span 12}}
+@media (max-width:640px){.nav a span:not(.badge){display:none}.brand b{display:none}.c3{grid-column:span 12}}
+
+/* ================================================================ cards */
+.card{position:relative;isolation:isolate;min-width:0;padding:18px;border-radius:var(--radius);border:1px solid var(--line);
+  background:linear-gradient(180deg,var(--panel-2),var(--panel));box-shadow:var(--shadow),inset 0 1px 0 rgba(255,255,255,.04);transition:border-color .25s}
+.card:hover{border-color:var(--line-2)}
+.card::before{content:"";position:absolute;inset:0;border-radius:inherit;z-index:-1;pointer-events:none;opacity:0;transition:opacity .3s;
+  background:radial-gradient(420px circle at var(--mx,50%) var(--my,50%),color-mix(in srgb,var(--accent) 9%,transparent),transparent 45%)}
+.card:hover::before{opacity:1}
+.card::after{content:"";position:absolute;inset:7px;pointer-events:none;opacity:.5;transition:opacity .3s;
+  background:linear-gradient(var(--corner) 0 0) top left/10px 1px no-repeat,linear-gradient(var(--corner) 0 0) top left/1px 10px no-repeat,
+             linear-gradient(var(--corner) 0 0) top right/10px 1px no-repeat,linear-gradient(var(--corner) 0 0) top right/1px 10px no-repeat,
+             linear-gradient(var(--corner) 0 0) bottom left/10px 1px no-repeat,linear-gradient(var(--corner) 0 0) bottom left/1px 10px no-repeat,
+             linear-gradient(var(--corner) 0 0) bottom right/10px 1px no-repeat,linear-gradient(var(--corner) 0 0) bottom right/1px 10px no-repeat}
+.card:hover::after{opacity:1}
+[data-fx=on] .tab.enter .grid>.card{animation:rise .55s var(--ease) both;animation-delay:calc(var(--i,0) * 40ms)}
+@keyframes rise{from{opacity:0;transform:translateY(14px)}}
+.card-h{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.card-h h2{margin-top:2px;font-size:16.5px;letter-spacing:.01em}
+.card-h .sub{padding-top:3px}
+h3.h3{font-size:13px;margin:18px 0 6px;letter-spacing:.06em;color:var(--ink-2)}
+.ib{width:32px;height:32px;border-radius:10px;display:grid;place-items:center;flex:none;--c:var(--accent);color:var(--c);
+  background:color-mix(in srgb,var(--c) 14%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--c) 32%,transparent)}
+.ib.good{--c:var(--good)}.ib.warn{--c:var(--warn)}.ib.bad{--c:var(--bad)}.ib.acc{--c:var(--accent)}
+
+/* hero */
+.hero{min-height:268px;overflow:hidden;background:
+  radial-gradient(600px 300px at 0% 0%,color-mix(in srgb,var(--s1) 18%,transparent),transparent 70%),
+  linear-gradient(180deg,var(--panel-2),var(--panel))}
+.hero-in{display:flex;align-items:center;gap:30px;flex-wrap:wrap}
+.hero-txt{flex:1;min-width:240px}
+.ssid{font-size:34px;font-weight:600;line-height:1.1;margin:4px 0 12px;overflow-wrap:anywhere;letter-spacing:.01em}
+.hero-stats{display:flex;flex-wrap:wrap;gap:14px 34px;margin-top:18px;padding-top:16px;border-top:1px solid var(--line)}
+.hero-stats b{display:block;font-size:19px;font-weight:600;margin-top:2px;white-space:nowrap}
+.hero-stats b.mono{font-size:14px;padding-top:4px}
+.hero-stats small,.val small,.r-v small{font-size:.5em;color:var(--muted);font-weight:400;margin-left:3px}
+.scan{position:absolute;inset:0;border-radius:inherit;overflow:hidden;pointer-events:none;z-index:-1}
+.scan::after{content:"";position:absolute;left:0;right:0;top:0;height:38%;opacity:0;
+  background:linear-gradient(180deg,transparent,color-mix(in srgb,var(--accent) calc(var(--glow) / 7),transparent) 70%,color-mix(in srgb,var(--accent) calc(var(--glow) / 2.7),transparent) 100%)}
+[data-fx=on] .scan::after{animation:scan 7s linear infinite}
+@keyframes scan{0%{transform:translateY(-100%);opacity:0}10%{opacity:1}85%{opacity:1}100%{transform:translateY(270%);opacity:0}}
+
+/* KPI tiles */
+.kpi{display:flex;flex-direction:column;min-height:168px}
+.kpi-top{display:flex;align-items:center;gap:10px}
+.kpi-top .chip{margin-left:auto}
+.val{font-size:34px;font-weight:600;line-height:1.1;letter-spacing:-.01em;margin-top:12px}
+.kpi .sub{margin-top:2px}
+.spark{display:block;width:100%;height:46px;margin-top:auto;padding-top:8px;overflow:visible}
+.sp-ln{fill:none;stroke:var(--c);stroke-width:2;stroke-linejoin:round;stroke-linecap:round;filter:drop-shadow(0 0 4px color-mix(in srgb,var(--c) var(--glow),transparent))}
+.sp-dot{fill:var(--c);stroke:var(--panel-solid);stroke-width:2}
+.st0{stop-color:var(--c);stop-opacity:.28}.st1{stop-color:var(--c);stop-opacity:0}
+
+/* mini stats */
+.minis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.mini{padding:12px;border-radius:12px;border:1px solid var(--line);background:color-mix(in srgb,var(--panel-solid) 55%,transparent)}
+.mini b{display:block;font-size:26px;font-weight:600;line-height:1.15;margin-top:2px}
+@media (max-width:560px){.minis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* ================================================================ controls */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:38px;padding:0 15px;border-radius:11px;border:1px solid var(--line-2);
+  background:color-mix(in srgb,var(--panel-solid) 50%,transparent);color:var(--ink);font:500 13.5px var(--font);letter-spacing:.02em;cursor:pointer;white-space:nowrap;
+  transition:background .15s,border-color .15s,box-shadow .2s,transform .08s,color .15s;touch-action:manipulation}
+.btn:hover{border-color:var(--accent);box-shadow:0 0 0 1px color-mix(in srgb,var(--accent) 25%,transparent),0 0 18px -6px var(--accent)}
+.btn:active{transform:scale(.97)}
+.btn:disabled{opacity:.45;cursor:not-allowed;transform:none;box-shadow:none}
+.btn .i{width:16px;height:16px}
+.btn.primary{background:linear-gradient(135deg,var(--accent),color-mix(in srgb,var(--accent) 55%,var(--accent-2)));color:var(--accent-ink);border-color:transparent;font-weight:600;
+  box-shadow:0 6px 24px -10px var(--accent)}
+.btn.primary:hover{box-shadow:0 0 0 1px color-mix(in srgb,var(--accent) 45%,transparent),0 8px 30px -8px var(--accent)}
+.btn.danger{color:var(--bad);border-color:color-mix(in srgb,var(--bad) 45%,transparent)}
+.btn.danger:hover{background:color-mix(in srgb,var(--bad) 12%,transparent);border-color:var(--bad);box-shadow:0 0 18px -6px var(--bad)}
+.btn.good{color:var(--good);border-color:color-mix(in srgb,var(--good) 45%,transparent)}
+.btn.good:hover{background:color-mix(in srgb,var(--good) 12%,transparent);border-color:var(--good);box-shadow:0 0 18px -6px var(--good)}
+.btn.sm{height:32px;padding:0 11px;font-size:12.5px;border-radius:9px}
+.btn.icon{width:38px;padding:0}
+.btn.sm.icon{width:32px}
+.btn[aria-pressed=true]{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 50%,transparent)}
+.btn.busy{position:relative;overflow:hidden}
+.btn.busy::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(255,255,255,.35),transparent);transform:translateX(-100%);animation:shine 1.2s linear infinite}
+@keyframes shine{to{transform:translateX(100%)}}
+.actions{display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap}
+.field{display:flex;flex-direction:column;gap:6px;font-size:12px;color:var(--muted);letter-spacing:.04em}
+input[type=text],input[type=password],input[type=time],input[type=number],select{height:40px;padding:0 12px;border-radius:11px;border:1px solid var(--line-2);background:var(--field);color:var(--ink);font:14px var(--font);transition:border-color .15s,box-shadow .2s}
+input[type=text]:focus,input[type=password]:focus,input[type=time]:focus,input[type=number]:focus,select:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 22%,transparent)}
+input::placeholder{color:var(--muted);opacity:.8}
+.btn[hidden]{display:none}
+select{cursor:pointer;padding-right:30px}
+select option{background:var(--panel-solid);color:var(--ink)}
+.form{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;margin-top:14px}
+.pwrow{display:flex;gap:8px;align-items:flex-end}
+.check{display:inline-flex;align-items:center;gap:9px;cursor:pointer;font-size:13.5px;color:var(--ink);min-height:40px;padding:0 13px;border:1px solid var(--line-2);border-radius:11px;background:var(--field);transition:border-color .15s,background .15s}
+.check:has(input:checked){border-color:color-mix(in srgb,var(--accent) 55%,transparent);background:color-mix(in srgb,var(--accent) 10%,transparent)}
+.check input{appearance:none;-webkit-appearance:none;width:17px;height:17px;margin:0;border-radius:5px;border:1.5px solid var(--line-2);display:grid;place-content:center;cursor:pointer;flex:none}
+.check input:checked{background:var(--accent);border-color:var(--accent);box-shadow:0 0 10px -2px var(--accent)}
+.check input:checked::after{content:"";width:8px;height:4px;border-left:2px solid var(--accent-ink);border-bottom:2px solid var(--accent-ink);transform:translate(0,-1px) rotate(-45deg)}
+.check .sub{font-size:12px}
+.days{display:flex;gap:5px}
+.days label{display:block}
+.days input{position:absolute;opacity:0;pointer-events:none}
+.days span{display:grid;place-items:center;width:36px;height:40px;border:1px solid var(--line-2);border-radius:10px;cursor:pointer;color:var(--muted);font-size:12.5px;background:var(--field);transition:all .15s}
+.days input:checked+span{background:color-mix(in srgb,var(--accent) 16%,transparent);border-color:color-mix(in srgb,var(--accent) 60%,transparent);color:var(--ink);box-shadow:0 0 12px -6px var(--accent)}
+.days input:focus-visible+span{outline:2px solid var(--accent);outline-offset:2px}
+
+/* chips */
+.chips{display:flex;flex-wrap:wrap;gap:7px}
+.chip{display:inline-flex;align-items:center;gap:6px;height:25px;padding:0 10px;border-radius:99px;border:1px solid var(--line-2);
+  background:color-mix(in srgb,var(--panel-solid) 55%,transparent);color:var(--ink-2);font-size:12px;font-weight:500;white-space:nowrap;line-height:1}
+.chip .i{width:13px;height:13px}
+.chip.good,.chip.warn,.chip.bad,.chip.acc{border-color:color-mix(in srgb,var(--k) 45%,transparent);color:var(--k);background:color-mix(in srgb,var(--k) 11%,transparent)}
+.chip.good{--k:var(--good)}.chip.warn{--k:var(--warn)}.chip.bad{--k:var(--bad)}.chip.acc{--k:var(--accent)}
+.chip.dot::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor;box-shadow:0 0 8px currentColor;flex:none}
+.chip.mini{height:21px;padding:0 8px;font-size:11px}
+
+/* copy buttons */
+.cp{display:inline-flex;align-items:center;gap:6px;max-width:100%;padding:2px 6px;margin:-2px -6px;border:0;border-radius:6px;background:none;color:inherit;font:inherit;cursor:copy;text-align:left;overflow-wrap:anywhere}
+td .cp{white-space:nowrap;overflow-wrap:normal}
+.nowrap{white-space:nowrap}
+.segbar{display:flex;gap:2px;height:10px;border-radius:99px;overflow:hidden;background:color-mix(in srgb,var(--ink) 8%,transparent);margin:4px 0 10px}
+.segbar i{display:block;height:100%;background:var(--c);box-shadow:0 0 10px color-mix(in srgb,var(--c) var(--glow),transparent);transition:flex-grow .6s var(--ease)}
+.cp .i{width:13px;height:13px;opacity:0;transition:opacity .15s;color:var(--muted)}
+.cp:hover{background:var(--panel-hi)}
+.cp:hover .i,.cp:focus-visible .i{opacity:1}
+
+/* tables */
+.tablewrap{overflow-x:auto;margin:0 -8px;padding:0 8px}
+table{width:100%;border-collapse:separate;border-spacing:0;font-size:13.5px}
+th{text-align:left;font-size:11px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;font-stretch:87.5%;color:var(--muted);padding:10px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:10px;border-bottom:1px solid var(--line);vertical-align:middle}
+tbody tr:last-child td{border-bottom:0}
+tbody tr{transition:background .15s}
+tbody tr:hover{background:color-mix(in srgb,var(--accent) 5%,transparent)}
+tbody tr:hover>td:first-child{box-shadow:inset 2px 0 0 var(--accent)}
+tr.me>td{background:color-mix(in srgb,var(--accent) 6%,transparent)}
+tr.dim>td{color:var(--muted)}
+tr.flash>td{animation:rowflash 1.8s var(--ease)}
+@keyframes rowflash{0%,20%{background:color-mix(in srgb,var(--accent) 28%,transparent)}100%{background:transparent}}
+td.empty,li.empty{color:var(--muted);text-align:center;padding:22px 10px}
+.th-b{all:unset;cursor:pointer;display:inline-flex;align-items:center;gap:4px;border-radius:4px}
+.th-b:hover{color:var(--ink)}
+.th-b:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+th[aria-sort=descending] .th-b{color:var(--accent)}
+th[aria-sort=descending] .th-b::after{content:"\25BE"}
+.nm{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.nm b{font-weight:600}
+.dev{display:flex;align-items:center;gap:12px;min-width:200px}
+.ava{width:36px;height:36px;border-radius:11px;display:grid;place-items:center;flex:none;--k:var(--s1);color:var(--k);font-weight:700;font-size:15px;
+  background:linear-gradient(135deg,color-mix(in srgb,var(--k) 24%,transparent),color-mix(in srgb,var(--k) 6%,transparent));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--k) 36%,transparent)}
+.dev .sub{font-size:12px;display:flex;align-items:center;gap:5px;margin-top:1px}
+.dev .sub .i{width:13px;height:13px}
+.bars{display:inline-flex;align-items:flex-end;gap:2px;height:14px;vertical-align:-2px;margin-right:7px}
+.bars span{width:4px;border-radius:1px;background:color-mix(in srgb,var(--ink) 16%,transparent)}
+.sig.good .bars span.on{background:var(--good);box-shadow:0 0 6px -1px var(--good)}
+.sig.warn .bars span.on{background:var(--warn)}
+.sig.bad .bars span.on{background:var(--bad)}
+.cell-bar{display:flex;align-items:center;gap:10px;min-width:150px}
+.cell-bar .meter{flex:1}
+.cell-bar span{min-width:68px;text-align:right}
+details summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:10px}
+details summary::-webkit-details-marker{display:none}
+details summary .chev{transition:transform .2s;color:var(--muted)}
+details[open] summary .chev{transform:rotate(90deg);color:var(--accent)}
+.inner{margin:10px 0 2px 46px;font-size:12.5px}
+.inner td,.inner th{padding:6px 8px}
+
+/* meters */
+.meter{position:relative;height:8px;border-radius:99px;overflow:hidden;--c:var(--accent);background:color-mix(in srgb,var(--c) 14%,transparent)}
+.meter>i{position:absolute;left:0;top:0;bottom:0;border-radius:inherit;
+  background:linear-gradient(90deg,color-mix(in srgb,var(--c) 55%,transparent),var(--c));box-shadow:0 0 10px color-mix(in srgb,var(--c) var(--glow),transparent);transition:width .7s var(--ease)}
+.meter.thin{height:5px}
+.drive{margin-bottom:14px}
+.drive-h{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:8px;font-size:13px}
+.fmeter{position:relative;height:12px;margin:14px 0 6px;border-radius:99px;background:color-mix(in srgb,var(--bad) 16%,transparent)}
+.fmeter .fz{position:absolute;top:0;bottom:0;border-radius:99px;background:color-mix(in srgb,var(--good) 34%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--good) 50%,transparent)}
+.fmeter .fm{position:absolute;top:-5px;width:4px;height:22px;margin-left:-2px;border-radius:3px;background:var(--ink);box-shadow:0 0 12px var(--accent),0 0 0 2px var(--panel-solid);transition:left .7s var(--ease)}
+.fscale{display:flex;justify-content:space-between;font:10.5px var(--mono);color:var(--muted)}
+
+/* ================================================================ charts */
+.chart{position:relative}
+.ch{display:block;width:100%;height:200px;overflow:visible;cursor:crosshair;touch-action:pan-y;border-radius:6px}
+.ch .gl{stroke:var(--grid);stroke-width:1;shape-rendering:crispEdges}
+.ch .ax{fill:var(--muted);font:10.5px var(--mono)}
+.ch .axhl{fill:var(--ink);font-weight:700}
+.ch .ln{fill:none;stroke:var(--c);stroke-width:2;stroke-linejoin:round;stroke-linecap:round;filter:drop-shadow(0 0 5px color-mix(in srgb,var(--c) var(--glow),transparent))}
+.ch .dot{fill:var(--c);stroke:var(--panel-solid);stroke-width:2}
+.ch .halo{fill:var(--c);opacity:0;pointer-events:none}
+[data-fx=on] .ch .halo{animation:halo 2.2s ease-out infinite;transform-box:fill-box;transform-origin:center}
+@keyframes halo{0%{opacity:.55;transform:scale(1)}100%{opacity:0;transform:scale(4.2)}}
+.ch .xh{stroke:var(--ink-2);stroke-width:1;opacity:.55}
+.ch .xd{fill:var(--c);stroke:var(--panel-solid);stroke-width:2}
+.ch .bar{fill:var(--c);transition:filter .15s,opacity .15s}
+.ch .bar.hot{filter:brightness(1.25) drop-shadow(0 0 8px color-mix(in srgb,var(--c) var(--glow),transparent))}
+.ch .col-hot{fill:color-mix(in srgb,var(--accent) 8%,transparent)}
+.ch .vl{fill:var(--ink-2);font:600 10px var(--font);text-anchor:middle}
+.ch.grow .bar{animation:grow .8s var(--ease) both;transform-box:fill-box;transform-origin:50% 100%}
+@keyframes grow{from{transform:scaleY(0)}}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:12px;color:var(--ink-2)}
+.legend .k{display:inline-flex;align-items:center;gap:7px}
+.legend .k i{width:16px;height:3px;border-radius:2px;background:var(--c);box-shadow:0 0 8px color-mix(in srgb,var(--c) var(--glow),transparent)}
+.legend .k.sq i{width:10px;height:10px;border-radius:3px}
+.tip{position:absolute;left:0;top:0;z-index:6;min-width:150px;max-width:260px;padding:10px 12px;border-radius:11px;pointer-events:none;
+  background:var(--tip);border:1px solid var(--line-2);font-size:12.5px;color:var(--ink);
+  box-shadow:0 14px 34px -12px rgba(0,0,0,.6),0 0 22px -10px var(--accent);opacity:0;transition:opacity .12s}
+.tip.on{opacity:1}
+.tip .tt{font:11px var(--mono);color:var(--muted);margin-bottom:6px}
+.tip .tr{display:flex;align-items:center;gap:8px;line-height:1.7}
+.tip .tr i{width:12px;height:3px;border-radius:2px;background:var(--c);flex:none}
+.tip .tr i.none{background:transparent}
+.tip .tr b{font-weight:600}
+.tip .tr span{color:var(--muted)}
+
+/* ================================================================ gauges */
+.ring{position:relative;--size:150px;--c:var(--s1);width:var(--size);aspect-ratio:1;margin:4px auto 6px}
+.ring svg{width:100%;height:100%;overflow:visible}
+.r-track{fill:none;stroke:color-mix(in srgb,var(--c) 14%,transparent);stroke-width:7;stroke-linecap:round;stroke-dasharray:75 100;transition:stroke .4s}
+.r-val{fill:none;stroke:var(--c);stroke-width:7;stroke-linecap:round;stroke-dasharray:0 100;
+  transition:stroke-dasharray .9s var(--ease),stroke .4s;filter:drop-shadow(0 0 6px color-mix(in srgb,var(--c) var(--glow),transparent))}
+.r-tick{stroke:color-mix(in srgb,var(--ink) 15%,transparent);stroke-width:1.2;stroke-linecap:round;transition:stroke .4s}
+.r-tick.on{stroke:var(--c)}
+.r-c{position:absolute;inset:0;display:grid;place-content:center;text-align:center;pointer-events:none}
+.r-v{font-size:calc(var(--size) * .2);font-weight:600;line-height:1}
+.r-l{font-size:10.5px;letter-spacing:.16em;text-transform:uppercase;color:var(--muted);margin-top:6px;font-stretch:87.5%}
+.ring.hero-ring{--size:214px;flex:none}
+.hero-ring .r-track,.hero-ring .r-val{stroke-width:6}
+.orb{fill:none;stroke:color-mix(in srgb,var(--c) 40%,transparent);stroke-width:.6;stroke-dasharray:1 3.2}
+.orb.o2{stroke-dasharray:6 4;stroke:color-mix(in srgb,var(--c) 22%,transparent)}
+[data-fx=on] .orb.o1{animation:spin 50s linear infinite;transform-origin:60px 60px}
+[data-fx=on] .orb.o2{animation:spin 26s linear infinite reverse;transform-origin:60px 60px}
+.core-glow{fill:color-mix(in srgb,var(--c) 10%,transparent)}
+@keyframes spin{to{transform:rotate(360deg)}}
+.gauge-card{display:flex;flex-direction:column;align-items:stretch}
+.gauge-card .sub{text-align:center;min-height:40px}
+
+/* speedometer */
+.speed-wrap{display:grid;grid-template-columns:minmax(220px,300px) 1fr;gap:24px;align-items:center}
+@media (max-width:680px){.speed-wrap{grid-template-columns:1fr}}
+.speedo{position:relative;width:100%;max-width:300px;aspect-ratio:240/206;margin:0 auto}
+.speedo svg{width:100%;height:100%;overflow:visible}
+.sp-track{fill:none;stroke:color-mix(in srgb,var(--s1) 14%,transparent);stroke-width:12;stroke-linecap:round;stroke-dasharray:66.667 100}
+.sp-val{fill:none;stroke:url(#spGrad);stroke-width:12;stroke-linecap:round;stroke-dasharray:0 100;transition:stroke-dasharray .35s var(--ease);
+  filter:drop-shadow(0 0 8px color-mix(in srgb,var(--accent) var(--glow),transparent))}
+.sg0{stop-color:var(--s1)}.sg1{stop-color:var(--accent-2)}
+.sp-tk{stroke:color-mix(in srgb,var(--ink) 22%,transparent);stroke-width:1}
+.sp-tk.big{stroke:color-mix(in srgb,var(--ink) 50%,transparent);stroke-width:1.6}
+.sp-t{fill:var(--muted);font:9px var(--mono);text-anchor:middle}
+.sp-needle{transform-origin:120px 112px;transform:rotate(-120deg);transition:transform .35s var(--ease)}
+.sp-needle line{stroke:var(--ink);stroke-width:2.5;stroke-linecap:round;filter:drop-shadow(0 0 6px var(--accent))}
+.sp-needle circle{fill:var(--panel-solid);stroke:var(--accent);stroke-width:2.5}
+.sp-read{position:absolute;left:0;right:0;top:61%;text-align:center;pointer-events:none}
+.sp-v{font-size:38px;font-weight:600;line-height:1}
+.sp-u{font-size:12px;color:var(--muted)}
+.sp-p{margin-top:4px;font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--accent)}
+.phases{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+.phases li{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:13px;border:1px solid var(--line);
+  background:color-mix(in srgb,var(--panel-solid) 55%,transparent);transition:border-color .25s,box-shadow .25s,background .25s}
+.phases li .ph-t{flex:1;min-width:0}
+.phases li b{font-size:23px;font-weight:600;white-space:nowrap}
+.phases li small{display:block;color:var(--muted);font-size:12px}
+.phases li.active{border-color:color-mix(in srgb,var(--accent) 55%,transparent);background:color-mix(in srgb,var(--accent) 8%,transparent);box-shadow:0 0 24px -8px var(--accent)}
+.phases li.done{border-color:color-mix(in srgb,var(--good) 40%,transparent)}
+.phases li.done .ib{--c:var(--good)}
+.status-line{display:flex;align-items:center;gap:8px;margin-top:16px;font-size:13px;color:var(--muted)}
+
+/* radar */
+.radar{position:relative;width:min(100%,330px);aspect-ratio:1;margin:2px auto 14px;border-radius:50%;
+  background:radial-gradient(circle,color-mix(in srgb,var(--s1) 12%,transparent),transparent 70%)}
+.radar-grid{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.radar-grid circle{fill:none;stroke:color-mix(in srgb,var(--s1) 32%,transparent);stroke-width:.6}
+.radar-grid circle.edge{stroke:color-mix(in srgb,var(--s1) 50%,transparent);stroke-width:.9}
+.radar-grid line{stroke:color-mix(in srgb,var(--s1) 18%,transparent);stroke-width:.5}
+.radar-grid text{fill:var(--muted);font:5.5px var(--mono);letter-spacing:.06em}
+.sweep{position:absolute;inset:0;border-radius:50%;opacity:0;
+  background:conic-gradient(from 0deg,transparent 0deg,transparent 280deg,color-mix(in srgb,var(--accent) 28%,transparent) 352deg,color-mix(in srgb,var(--accent) 65%,transparent) 360deg)}
+[data-fx=on] .sweep{opacity:1;animation:spin 4s linear infinite}
+.core{position:absolute;left:50%;top:50%;width:44px;height:44px;transform:translate(-50%,-50%);border-radius:50%;display:grid;place-items:center;
+  background:var(--panel-solid);color:var(--accent);box-shadow:0 0 0 1px color-mix(in srgb,var(--accent) 50%,transparent),0 0 26px -4px var(--accent)}
+.blip{position:absolute;transform:translate(-50%,-50%);width:28px;height:28px;padding:0;border:0;border-radius:50%;background:none;cursor:pointer;display:grid;place-items:center;--k:var(--s1)}
+.blip i{width:11px;height:11px;border-radius:50%;background:var(--k);box-shadow:0 0 0 2px var(--panel-solid),0 0 14px var(--k)}
+[data-fx=on] .blip i{animation:blip 4s linear infinite}
+@keyframes blip{0%{transform:scale(1.9);opacity:1}35%{transform:scale(1);opacity:.78}100%{transform:scale(1);opacity:.78}}
+.blip .lbl{position:absolute;top:calc(100% - 4px);left:50%;transform:translateX(-50%);padding:1px 7px;border-radius:7px;white-space:nowrap;pointer-events:none;
+  font-size:10.5px;color:var(--ink-2);background:color-mix(in srgb,var(--panel-solid) 80%,transparent);border:1px solid transparent;transition:all .15s;z-index:2}
+.blip:hover,.blip:focus-visible{z-index:3}
+.blip:hover .lbl,.blip:focus-visible .lbl{color:var(--ink);background:var(--tip);border-color:var(--line-2)}
+.blip.you{--k:var(--accent)}.blip.new{--k:var(--good)}.blip.blocked{--k:var(--bad)}
+.blip.you i{width:13px;height:13px;background:transparent;box-shadow:inset 0 0 0 2.5px var(--k),0 0 0 2px var(--panel-solid),0 0 14px var(--k)}
+.blip.blocked i{border-radius:3px}
+.legend .k.hollow i{background:transparent;box-shadow:inset 0 0 0 2px var(--c)}
+
+/* feed */
+.feed{list-style:none;margin:0;padding:0;max-height:250px;overflow:auto}
+.feed li{display:flex;gap:12px;padding:11px 2px;border-bottom:1px solid var(--line)}
+.feed li:last-child{border-bottom:0}
+.feed b{font-weight:600}
+.feed .when{font:11px var(--mono);color:var(--muted);margin-top:2px}
+
+/* alert banner */
+.alert{display:flex;align-items:center;gap:12px;padding:12px 16px;margin-bottom:16px;border-radius:14px;font-weight:500;
+  border:1px solid color-mix(in srgb,var(--bad) 50%,transparent);box-shadow:0 0 30px -12px var(--bad);
+  background:linear-gradient(90deg,color-mix(in srgb,var(--bad) 18%,transparent),color-mix(in srgb,var(--bad) 5%,transparent))}
+.alert .i{color:var(--bad);width:20px;height:20px}
+.alert[hidden]{display:none}
+
+/* toasts */
+.toasts{position:fixed;right:18px;bottom:18px;z-index:120;display:flex;flex-direction:column;gap:10px;width:min(370px,calc(100vw - 36px))}
+.toast{display:flex;align-items:flex-start;gap:12px;padding:12px 12px 12px 14px;border-radius:14px;--c:var(--accent);
+  background:var(--tip);border:1px solid color-mix(in srgb,var(--c) 40%,transparent);box-shadow:0 18px 40px -18px rgba(0,0,0,.7),0 0 26px -12px var(--c);
+  opacity:0;transform:translateY(10px) scale(.98);transition:opacity .22s var(--ease),transform .22s var(--ease)}
+.toast.on{opacity:1;transform:none}
+.toast .ib{--c:inherit}
+.toast.good{--c:var(--good)}.toast.warn{--c:var(--warn)}.toast.bad{--c:var(--bad)}.toast.info{--c:var(--accent)}
+.toast .tx{flex:1;min-width:0;font-size:13px}
+.toast .tx b{display:block;font-weight:600}
+.toast .tx span{color:var(--muted);overflow-wrap:anywhere}
+.toast .x{border:0;background:none;color:var(--muted);cursor:pointer;padding:4px;border-radius:7px}
+.toast .x:hover{color:var(--ink);background:var(--panel-hi)}
+
+/* modals: command palette & help */
+.modal{position:fixed;inset:0;z-index:150;display:flex;align-items:flex-start;justify-content:center;padding:12vh 16px 16px;
+  background:color-mix(in srgb,var(--bg) 60%,transparent);backdrop-filter:blur(6px)}
+.modal[hidden]{display:none}
+.dialog{width:min(640px,100%);border-radius:18px;overflow:hidden;
+  background:color-mix(in srgb,var(--panel-solid) 96%,transparent);border:1px solid var(--line-2);
+  box-shadow:0 30px 80px -24px rgba(0,0,0,.75),0 0 0 1px color-mix(in srgb,var(--accent) 18%,transparent),0 0 70px -24px var(--accent);animation:pop .18s var(--ease)}
+@keyframes pop{from{opacity:0;transform:translateY(-8px) scale(.985)}}
+.pal-in{display:flex;align-items:center;gap:12px;padding:15px 18px;border-bottom:1px solid var(--line)}
+.pal-in .i{color:var(--accent);width:20px;height:20px}
+.pal-in input[type=text],.pal-in input[type=text]:focus{flex:1;min-width:0;height:auto;padding:4px 0;border:0;border-radius:0;background:none;box-shadow:none;color:var(--ink);font:17px var(--font);outline:none}
+.pal-list{max-height:min(430px,56vh);overflow:auto;padding:8px}
+.pal-g{padding:10px 10px 4px;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+.pal-o{display:flex;align-items:center;gap:12px;min-height:44px;padding:6px 12px;border-radius:11px;cursor:pointer;color:var(--ink-2)}
+.pal-o[aria-selected=true]{background:color-mix(in srgb,var(--accent) 14%,transparent);color:var(--ink);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 36%,transparent)}
+.pal-o[aria-selected=true] .i{color:var(--accent)}
+.pal-o .pl{display:block}
+.pal-o .ps{display:block;font:11.5px var(--mono);color:var(--muted)}
+.pal-o .kbd{margin-left:auto}
+.pal-empty{padding:28px;text-align:center;color:var(--muted)}
+.pal-foot{display:flex;gap:16px;flex-wrap:wrap;padding:10px 18px;border-top:1px solid var(--line);font-size:12px;color:var(--muted)}
+.help{padding:22px}
+.help-h{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+.keys{display:grid;grid-template-columns:auto 1fr;gap:12px 20px;margin:0;align-items:center}
+.keys dt{display:flex;gap:4px;align-items:center;justify-content:flex-end}
+.keys dd{margin:0;color:var(--ink-2)}
+
+/* definition lists */
+.dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:9px 16px;margin:0;font-size:13.5px}
+.dl dt{color:var(--muted)}
+.dl dd{margin:0;overflow-wrap:anywhere}
+
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important;scroll-behavior:auto!important}
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<canvas id="fx" aria-hidden="true"></canvas>
+
+<!-- icon sprite (line icons, Lucide-style) -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-gauge" viewBox="0 0 24 24"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></symbol>
+  <symbol id="i-devices" viewBox="0 0 24 24"><path d="M18 8V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h8"/><path d="M10 19v-3.96"/><path d="M7 19h5"/><rect x="16" y="12" width="6" height="10" rx="2"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></symbol>
+  <symbol id="i-chart" viewBox="0 0 24 24"><path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="i-apps" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></symbol>
+  <symbol id="i-laptop" viewBox="0 0 24 24"><path d="M20 16V7a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9"/><path d="M2.5 16h19l-1.3 2.6a1 1 0 0 1-.9.4H4.7a1 1 0 0 1-.9-.4Z"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></symbol>
+  <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="m12 3 1.9 5.8L20 10.7l-6.1 1.9L12 18.5l-1.9-5.9L4 10.7l6.1-1.9Z"/><path d="M19 3v4M17 5h4M5 17v4M3 19h4"/></symbol>
+  <symbol id="i-keyboard" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M8 13h.01M12 13h.01M16 13h.01M7 16h10"/></symbol>
+  <symbol id="i-zap" viewBox="0 0 24 24"><path d="M13 2 3 14h9l-1 8 10-12h-9z"/></symbol>
+  <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M12 20h.01"/><path d="M2 8.82a15 15 0 0 1 20 0"/><path d="M5 12.86a10 10 0 0 1 14 0"/><path d="M8.5 16.43a5 5 0 0 1 7 0"/></symbol>
+  <symbol id="i-signal" viewBox="0 0 24 24"><path d="M2 20h.01M7 20v-4M12 20v-8M17 20V8M22 4v16"/></symbol>
+  <symbol id="i-activity" viewBox="0 0 24 24"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4M12 17h.01"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
+  <symbol id="i-ban" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/></symbol>
+  <symbol id="i-unlock" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/></symbol>
+  <symbol id="i-tablet" viewBox="0 0 24 24"><rect x="4" y="2" width="16" height="20" rx="2.5"/><path d="M11 18h2"/></symbol>
+  <symbol id="i-tv" viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="m17 2-5 5-5-5"/></symbol>
+  <symbol id="i-gamepad" viewBox="0 0 24 24"><path d="M6 12h4M8 10v4M15 13h.01M18 11h.01"/><rect x="2" y="6" width="20" height="12" rx="3"/></symbol>
+  <symbol id="i-chip" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></symbol>
+  <symbol id="i-router" viewBox="0 0 24 24"><rect x="2" y="14" width="20" height="7" rx="2"/><path d="M6 17.5h.01M10 17.5h.01M15 10v4"/><path d="M17.8 7.2a4 4 0 0 0-5.6 0"/><path d="M20.6 4.4a8 8 0 0 0-11.2 0"/></symbol>
+  <symbol id="i-thermo" viewBox="0 0 24 24"><path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z"/></symbol>
+  <symbol id="i-battery" viewBox="0 0 24 24"><rect x="2" y="7" width="16" height="10" rx="2"/><path d="M22 11v2"/><path d="M6 10v4"/></symbol>
+  <symbol id="i-memory" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="10" rx="2"/><path d="M6 16v3M10 16v3M14 16v3M18 16v3M7 10v2M11 10v2M15 10v2"/></symbol>
+  <symbol id="i-disk" viewBox="0 0 24 24"><path d="M22 12H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/><path d="M6 16h.01M10 16h.01"/></symbol>
+  <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
+  <symbol id="i-cable" viewBox="0 0 24 24"><path d="M4 9a2 2 0 0 1-2-2V5h6v2a2 2 0 0 1-2 2Z"/><path d="M3 5V3M7 5V3"/><path d="M19 15V6.5a3.5 3.5 0 0 0-7 0v11a3.5 3.5 0 0 1-7 0V9"/><path d="M17 21v-2M21 21v-2M22 19h-6v-2a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2Z"/></symbol>
+  <symbol id="i-power" viewBox="0 0 24 24"><path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></symbol>
+  <symbol id="i-new" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M8 12h8M12 8v8"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-radar" viewBox="0 0 24 24"><path d="M19.07 4.93A10 10 0 0 0 6.99 3.34"/><path d="M2.29 9.62A10 10 0 1 0 21.31 8.35"/><path d="M16.24 7.76A6 6 0 1 0 8.23 16.67"/><circle cx="12" cy="12" r="2"/><path d="m13.41 10.59 5.66-5.66"/></symbol>
+  <symbol id="i-server" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="8" rx="2"/><rect x="2" y="13" width="20" height="8" rx="2"/><path d="M6 7h.01M6 17h.01"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></symbol>
+  <symbol id="i-cpu" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M15 2v2M15 20v2M2 15h2M2 9h2M20 15h2M20 9h2M9 2v2M9 20v2"/></symbol>
+</svg>
+
+<div class="app">
+  <!-- ================================================== sidebar -->
+  <aside class="side">
+    <a class="brand" href="#overview" aria-label="Wi-Fi Dashboard home">
+      <svg class="logo" viewBox="0 0 48 48" aria-hidden="true">
+        <defs><linearGradient id="lgG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3dd9f5"/><stop offset="1" stop-color="#a36ef0"/></linearGradient></defs>
+        <circle cx="24" cy="24" r="22.5" fill="none" stroke="url(#lgG)" stroke-opacity=".35"/>
+        <circle class="lg-orbit" cx="24" cy="24" r="18.5" fill="none" stroke="url(#lgG)" stroke-width="1.4" stroke-dasharray="3 5"/>
+        <path d="M14.5 22.5a13.5 13.5 0 0 1 19 0M18 26.2a8.6 8.6 0 0 1 12 0M21.4 29.8a3.8 3.8 0 0 1 5.2 0" fill="none" stroke="url(#lgG)" stroke-width="2.4" stroke-linecap="round"/>
+        <circle cx="24" cy="33.6" r="1.9" fill="#3dd9f5"/>
+      </svg>
+      <div><b>WI-FI</b><span>Command center</span></div>
+    </a>
+    <nav class="nav" id="tabs" aria-label="Sections">
+      <a href="#overview" data-tab="overview"><svg class="i" aria-hidden="true"><use href="#i-gauge"/></svg><span>Overview</span><kbd class="k">1</kbd></a>
+      <a href="#fup" data-tab="fup"><svg class="i" aria-hidden="true"><use href="#i-home"/></svg><span>FUP</span><kbd class="k">2</kbd></a>
+      <a href="#devices" data-tab="devices"><svg class="i" aria-hidden="true"><use href="#i-devices"/></svg><span>Devices</span><span class="badge" id="newBadge" hidden></span><kbd class="k">3</kbd></a>
+      <a href="#internet" data-tab="internet"><svg class="i" aria-hidden="true"><use href="#i-globe"/></svg><span>Internet</span><kbd class="k">4</kbd></a>
+      <a href="#usage" data-tab="usage"><svg class="i" aria-hidden="true"><use href="#i-chart"/></svg><span>Data usage</span><kbd class="k">5</kbd></a>
+      <a href="#apps" data-tab="apps"><svg class="i" aria-hidden="true"><use href="#i-apps"/></svg><span>Apps</span><kbd class="k">6</kbd></a>
+      <a href="#laptop" data-tab="laptop"><svg class="i" aria-hidden="true"><use href="#i-laptop"/></svg><span>Laptop</span><kbd class="k">7</kbd></a>
+    </nav>
+    <div class="side-foot">
+      <div class="live"><span id="dot" class="pulse"></span><span id="liveText">Connecting…</span></div>
+      <button class="search" id="palBtn" type="button" aria-label="Search and commands (Ctrl+K)"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg><span>Search</span><kbd class="kbd">Ctrl K</kbd></button>
+      <div class="tools">
+        <button class="btn icon" id="themeBtn" type="button" title="Theme (T)" aria-label="Switch to light theme"><svg class="i" aria-hidden="true"><use href="#i-sun"/></svg></button>
+        <button class="btn icon" id="fxBtn" type="button" title="Motion &amp; effects" aria-label="Motion and effects" aria-pressed="true"><svg class="i" aria-hidden="true"><use href="#i-sparkles"/></svg></button>
+        <button class="btn icon" id="helpBtn" type="button" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts"><svg class="i" aria-hidden="true"><use href="#i-keyboard"/></svg></button>
+      </div>
+    </div>
+  </aside>
+
+  <main class="main" id="main" tabindex="-1">
+    <header class="top">
+      <div><div class="eyebrow" id="crumb">01 / 06</div><h1 id="pageTitle">Overview</h1></div>
+      <div class="top-r">
+        <a class="chip" id="chipFup" href="#fup" title="Fair usage this cycle"><svg class="i" aria-hidden="true"><use href="#i-home"/></svg><span>FUP</span><b>—</b></a>
+        <span class="chip" id="chipNet"><svg class="i" aria-hidden="true"><use href="#i-wifi"/></svg>…</span>
+        <span class="chip" id="chipIp" title="Public IP address"><svg class="i" aria-hidden="true"><use href="#i-globe"/></svg><span>—</span></span>
+        <span class="chip mono" id="clock" aria-label="Time">--:--:--</span>
+      </div>
+    </header>
+    <div class="alert" id="outageBanner" role="alert" hidden><svg class="i" aria-hidden="true"><use href="#i-alert"/></svg><span id="outageText"></span></div>
+
+    <!-- ================================================== OVERVIEW -->
+    <section class="tab" id="tab-overview" aria-labelledby="pageTitle"><div class="grid">
+      <div class="card hero c8">
+        <div class="scan" aria-hidden="true"></div>
+        <div class="hero-in">
+          <div id="sigRing"></div>
+          <div class="hero-txt">
+            <div class="eyebrow">Connected to</div>
+            <div class="ssid" id="ssid">—</div>
+            <div class="chips" id="heroChips"></div>
+            <div class="hero-stats">
+              <div><div class="eyebrow">Link down</div><b id="hLinkDown">—</b></div>
+              <div><div class="eyebrow">Link up</div><b id="hLinkUp">—</b></div>
+              <div><div class="eyebrow">Router ping</div><b id="hGw">—</b></div>
+              <div><div class="eyebrow">Public IP</div><b id="hIp" class="mono">—</b></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="card c4">
+        <div class="card-h"><div><div class="eyebrow">This laptop's adapter</div><h2>Connection details</h2></div></div>
+        <dl class="dl" id="details"></dl>
+      </div>
+
+      <div class="card kpi c3">
+        <div class="kpi-top"><span class="ib" style="--c:var(--s1)"><svg class="i" aria-hidden="true"><use href="#i-signal"/></svg></span><span class="eyebrow">Signal</span><span class="chip dot" id="kRssiChip">—</span></div>
+        <div class="val" id="kRssi">—</div><div class="sub" id="kRssiSub"></div>
+        <svg class="spark" id="spRssi" aria-hidden="true"></svg>
+      </div>
+      <div class="card kpi c3">
+        <div class="kpi-top"><span class="ib" style="--c:var(--s1)"><svg class="i" aria-hidden="true"><use href="#i-activity"/></svg></span><span class="eyebrow">Latency</span><span class="chip dot" id="kPingChip">—</span></div>
+        <div class="val" id="kPing">—</div><div class="sub" id="kPingSub"></div>
+        <svg class="spark" id="spPing" aria-hidden="true"></svg>
+      </div>
+      <div class="card kpi c3">
+        <div class="kpi-top"><span class="ib" style="--c:var(--s1)"><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span><span class="eyebrow">Download</span><span class="chip acc dot">Live</span></div>
+        <div class="val" id="kDown">—</div><div class="sub" id="kDownSub"></div>
+        <svg class="spark" id="spDown" aria-hidden="true"></svg>
+      </div>
+      <div class="card kpi c3">
+        <div class="kpi-top"><span class="ib" style="--c:var(--s2)"><svg class="i" aria-hidden="true"><use href="#i-up"/></svg></span><span class="eyebrow">Upload</span><span class="chip acc dot">Live</span></div>
+        <div class="val" id="kUp">—</div><div class="sub" id="kUpSub"></div>
+        <svg class="spark" id="spUp" aria-hidden="true"></svg>
+      </div>
+
+      <div class="card c12">
+        <div class="card-h">
+          <div><div class="eyebrow">Live · last 5 minutes · hover for exact values</div><h2>Throughput</h2></div>
+          <div class="legend"><span class="k" style="--c:var(--s1)"><i></i>Download</span><span class="k" style="--c:var(--s2)"><i></i>Upload</span></div>
+        </div>
+        <div class="chart"><svg class="ch" id="chThru" style="height:230px"></svg></div>
+      </div>
+      <div class="card c6">
+        <div class="card-h"><div><div class="eyebrow">Last 5 minutes · dBm</div><h2>Signal strength</h2></div></div>
+        <div class="chart"><svg class="ch" id="chSignal" style="height:190px"></svg></div>
+      </div>
+      <div class="card c6">
+        <div class="card-h">
+          <div><div class="eyebrow">Last 5 minutes · ms</div><h2>Latency</h2></div>
+          <div class="legend"><span class="k" style="--c:var(--s1)"><i></i>Internet</span><span class="k" style="--c:var(--s2)"><i></i>Router</span></div>
+        </div>
+        <div class="chart"><svg class="ch" id="chPing" style="height:190px"></svg></div>
+      </div>
+
+      <div class="card c8">
+        <div class="card-h"><div><div class="eyebrow">Scan every 10 s</div><h2>Nearby networks</h2></div><div class="sub" id="netCount"></div></div>
+        <div class="tablewrap"><table>
+          <thead><tr><th>Network</th><th>Signal</th><th>Band</th><th>Ch</th><th>Security</th><th>Clients</th></tr></thead>
+          <tbody id="netBody"><tr><td colspan="6" class="empty">Scanning…</td></tr></tbody>
+        </table></div>
+      </div>
+      <div class="card c4">
+        <div class="card-h"><div><div class="eyebrow">Networks per channel</div><h2>Channel crowding</h2></div>
+          <div class="legend"><span class="k sq" style="--c:var(--s2)"><i></i>Yours</span></div></div>
+        <div class="eyebrow">2.4 GHz</div>
+        <div class="chart"><svg class="ch" id="ch24" style="height:112px"></svg></div>
+        <div class="eyebrow" style="margin-top:12px">5 / 6 GHz</div>
+        <div class="chart"><svg class="ch" id="ch5" style="height:112px"></svg></div>
+        <div class="sub" id="chanTip" style="margin-top:10px"></div>
+      </div>
+    </div></section>
+
+    <!-- ================================================== FUP -->
+    <section class="tab" id="tab-fup" aria-labelledby="pageTitle"><div class="grid">
+      <div class="card hero c8">
+        <div class="scan" aria-hidden="true"></div>
+        <div class="hero-in">
+          <div id="fupRing"></div>
+          <div class="hero-txt">
+            <div class="eyebrow" id="fupCycle">This cycle</div>
+            <div class="ssid" id="fupUsed">—</div>
+            <div class="chips" id="fupChips"></div>
+            <div class="hero-stats">
+              <div><div class="eyebrow">Left</div><b id="fLeft">—</b></div>
+              <div><div class="eyebrow">Safe per day</div><b id="fSafe">—</b></div>
+              <div><div class="eyebrow">Average per day</div><b id="fAvg">—</b></div>
+              <div><div class="eyebrow">Resets</div><b id="fReset">—</b></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="card c4">
+        <div class="card-h"><div><div class="eyebrow">This cycle · whole house</div><h2>Who used it</h2></div></div>
+        <div class="segbar" id="fWhoBar" role="img" aria-label="This laptop compared with everyone else"></div>
+        <div class="legend"><span class="k sq" style="--c:var(--s2)"><i></i>This laptop</span><span class="k sq" style="--c:var(--s3)"><i></i>Everyone else</span></div>
+        <dl class="dl" id="fWho" style="margin-top:14px"></dl>
+        <div class="note" id="fPace"></div>
+      </div>
+
+      <div class="card kpi c4">
+        <div class="kpi-top"><span class="ib" style="--c:var(--s1)"><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span><span class="eyebrow">Whole house · download</span><span class="chip dot" id="fLiveChip">Waiting</span></div>
+        <div class="val" id="fHouseDown">—</div><div class="sub" id="fHouseDownS"></div>
+        <svg class="spark" id="spHouseDown" aria-hidden="true"></svg>
+      </div>
+      <div class="card kpi c4">
+        <div class="kpi-top"><span class="ib" style="--c:var(--s1)"><svg class="i" aria-hidden="true"><use href="#i-up"/></svg></span><span class="eyebrow">Whole house · upload</span></div>
+        <div class="val" id="fHouseUp">—</div><div class="sub" id="fHouseUpS"></div>
+        <svg class="spark" id="spHouseUp" aria-hidden="true"></svg>
+      </div>
+      <div class="card kpi c4">
+        <div class="kpi-top"><span class="ib" style="--c:var(--s3)"><svg class="i" aria-hidden="true"><use href="#i-devices"/></svg></span><span class="eyebrow">Everyone else · download</span></div>
+        <div class="val" id="fOthersDown">—</div><div class="sub" id="fOthersDownS"></div>
+        <svg class="spark" id="spOthersDown" aria-hidden="true"></svg>
+      </div>
+
+      <div class="card c6">
+        <div class="card-h">
+          <div><div class="eyebrow">Live · last 5 minutes · from the router</div><h2>Download</h2></div>
+          <div class="legend"><span class="k" style="--c:var(--s1)"><i></i>Whole house</span><span class="k" style="--c:var(--s2)"><i></i>This laptop</span><span class="k" style="--c:var(--s3)"><i></i>Everyone else</span></div>
+        </div>
+        <div class="chart"><svg class="ch" id="chHouseDown" style="height:210px"></svg></div>
+      </div>
+      <div class="card c6">
+        <div class="card-h">
+          <div><div class="eyebrow">Live · last 5 minutes · from the router</div><h2>Upload</h2></div>
+          <div class="legend"><span class="k" style="--c:var(--s1)"><i></i>Whole house</span><span class="k" style="--c:var(--s2)"><i></i>This laptop</span><span class="k" style="--c:var(--s3)"><i></i>Everyone else</span></div>
+        </div>
+        <div class="chart"><svg class="ch" id="chHouseUp" style="height:210px"></svg></div>
+      </div>
+
+      <div class="card c12">
+        <div class="card-h">
+          <div><div class="eyebrow">Whole house · this cycle</div><h2>Data used per day</h2></div>
+          <div class="legend"><span class="k sq" style="--c:var(--s2)"><i></i>This laptop</span><span class="k sq" style="--c:var(--s3)"><i></i>Everyone else</span></div>
+        </div>
+        <div class="sub" id="fDaysS" style="margin:-6px 0 10px"></div>
+        <div class="chart"><svg class="ch" id="chFupDays" style="height:230px"></svg></div>
+      </div>
+
+      <div class="card c6">
+        <div class="card-h"><div><div class="eyebrow">Your plan</div><h2>FUP settings</h2></div><span class="ib"><svg class="i" aria-hidden="true"><use href="#i-edit"/></svg></span></div>
+        <div class="form">
+          <label class="field">FUP size (GB)<input type="number" id="fupLimit" min="1" max="100000" step="1" inputmode="numeric"></label>
+          <label class="field">Cycle starts on day<select id="fupDay"></select></label>
+          <label class="check"><input type="checkbox" id="fupUp"> Count uploads too</label>
+        </div>
+        <div class="form">
+          <label class="field" style="flex:1;min-width:220px">Used so far this cycle, as Safaricom shows it (GB)<input type="number" id="fupUsedIn" min="0" step="0.01" inputmode="decimal" placeholder="Leave empty to use the router's count"></label>
+          <button class="btn primary" id="fupSave" type="button">Save</button>
+          <button class="btn" id="fupClear" type="button" hidden>Use the router's count</button>
+        </div>
+        <div class="ok" id="fupOk"></div><div class="err" id="fupErr"></div>
+        <div class="note">1.5 TB is 1,500 GB. If Safaricom shows a different figure, type it in above and the board carries on from there.</div>
+      </div>
+      <div class="card c6">
+        <div class="card-h"><div><div class="eyebrow">Where the numbers come from</div><h2>How it's counted</h2></div><span class="ib"><svg class="i" aria-hidden="true"><use href="#i-info"/></svg></span></div>
+        <ul class="flist" id="fupHow"></ul>
+        <div class="err" id="fupRouterErr"></div>
+      </div>
+    </div></section>
+
+    <!-- ================================================== DEVICES -->
+    <section class="tab" id="tab-devices" aria-labelledby="pageTitle"><div class="grid">
+      <div class="card c5">
+        <div class="card-h"><div><div class="eyebrow">Live · click a blip</div><h2>Network radar</h2></div><div class="sub" id="radarSub"></div></div>
+        <div class="radar" id="radar">
+          <svg class="radar-grid" viewBox="0 0 200 200" aria-hidden="true">
+            <circle cx="100" cy="100" r="40"/><circle cx="100" cy="100" r="66"/><circle cx="100" cy="100" r="86"/><circle class="edge" cx="100" cy="100" r="99"/>
+            <line x1="100" y1="1" x2="100" y2="199"/><line x1="1" y1="100" x2="199" y2="100"/>
+            <line x1="30" y1="30" x2="170" y2="170"/><line x1="170" y1="30" x2="30" y2="170"/>
+            <text x="104" y="58">5 GHz</text><text x="104" y="32">2.4 GHz</text><text x="104" y="12">WIRED</text>
+          </svg>
+          <div class="sweep" id="sweep" aria-hidden="true"></div>
+          <div class="core" aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-router"/></svg></div>
+        </div>
+        <div class="legend" style="justify-content:center">
+          <span class="k sq hollow" style="--c:var(--accent)"><i></i>This laptop</span><span class="k sq" style="--c:var(--s1)"><i></i>Device</span>
+          <span class="k sq" style="--c:var(--good)"><i></i>New</span><span class="k sq" style="--c:var(--bad)"><i></i>Blocked</span>
+        </div>
+      </div>
+      <div class="card c7">
+        <div class="card-h"><div><div class="eyebrow">Roster</div><h2>Your network at a glance</h2></div><div class="sub" id="devSummary"></div></div>
+        <div class="minis">
+          <div class="mini"><div class="eyebrow">Online</div><b id="dsOnline">—</b></div>
+          <div class="mini"><div class="eyebrow">Blocked</div><b id="dsBlocked">—</b></div>
+          <div class="mini"><div class="eyebrow">New today</div><b id="dsNew">—</b></div>
+          <div class="mini"><div class="eyebrow">Schedules</div><b id="dsSched">—</b></div>
+        </div>
+        <h3 class="h3">Online devices by connection</h3>
+        <div class="segbar" id="bandBar" role="img" aria-label="Online devices by connection"></div>
+        <div class="legend" id="bandLegend"></div>
+        <h3 class="h3">Recent activity</h3>
+        <ul class="feed" id="feed"><li class="empty">Nothing yet.</li></ul>
+      </div>
+
+      <div class="card c12">
+        <div class="card-h"><div><div class="eyebrow">From your router</div><h2>Devices on your Wi-Fi</h2></div></div>
+        <div class="tablewrap"><table>
+          <thead><tr><th>Device</th><th>IP address</th><th>MAC address</th><th>Band</th><th>Online for</th><th><span class="sr">Actions</span></th></tr></thead>
+          <tbody id="devBody"><tr><td colspan="6" class="empty">Asking the router…</td></tr></tbody>
+        </table></div>
+        <div class="ok" id="devOk"></div><div class="err" id="devErr"></div>
+      </div>
+
+      <div class="card c12" id="schedCard">
+        <div class="card-h"><div><div class="eyebrow">Automatic</div><h2>Block schedules</h2></div></div>
+        <div class="sub">Block a device at set times, e.g. bedtime. Runs while this laptop is on; if it's off when a block should end, the device is unblocked as soon as the laptop starts.</div>
+        <div class="tablewrap" style="margin-top:10px"><table>
+          <thead><tr><th>Device</th><th>Days</th><th>Blocked between</th><th><span class="sr">Actions</span></th></tr></thead>
+          <tbody id="schedBody"></tbody>
+        </table></div>
+        <div class="form">
+          <label class="field">Device<select id="schedDev"></select></label>
+          <div class="field">Days<div class="days" id="schedDays"></div></div>
+          <label class="field">From<input type="time" id="schedFrom" value="22:00"></label>
+          <label class="field">Until<input type="time" id="schedTo" value="06:00"></label>
+          <button class="btn primary" id="schedAdd" type="button"><svg class="i" aria-hidden="true"><use href="#i-clock"/></svg>Add schedule</button>
+        </div>
+        <div class="ok" id="schedOk"></div><div class="err" id="schedErr"></div>
+      </div>
+
+      <div class="card c6">
+        <div class="card-h"><div><div class="eyebrow">Router</div><h2>Change Wi-Fi name</h2></div><span class="ib"><svg class="i" aria-hidden="true"><use href="#i-wifi"/></svg></span></div>
+        <div class="sub">Renames your network (the name in everyone's Wi-Fi list). Every device is disconnected and must pick the new name and enter the password again. This laptop reconnects automatically. Blocks and schedules keep working.</div>
+        <div class="form" id="nmNets"></div>
+        <div class="form">
+          <label class="field" style="flex:1;min-width:200px">New name<input type="text" id="nm1" maxlength="32" autocomplete="off" spellcheck="false"></label>
+          <button class="btn danger" id="nmGo" type="button">Change name</button>
+        </div>
+        <div class="ok" id="nmOk"></div><div class="err" id="nmErr"></div>
+      </div>
+      <div class="card c6">
+        <div class="card-h"><div><div class="eyebrow">Router</div><h2>Change Wi-Fi password</h2></div><span class="ib"><svg class="i" aria-hidden="true"><use href="#i-key"/></svg></span></div>
+        <div class="sub">Everyone is kicked off and must reconnect with the new password: the surest way to remove someone, even if their phone changes its MAC address. This laptop reconnects automatically.</div>
+        <div class="form" id="pwNets"></div>
+        <div class="form">
+          <label class="field" style="flex:1;min-width:160px">New password<input type="password" id="pw1" autocomplete="new-password"></label>
+          <label class="field" style="flex:1;min-width:160px">Type it again<input type="password" id="pw2" autocomplete="new-password"></label>
+          <button class="btn icon" id="pwShow" type="button" aria-pressed="false" aria-label="Show passwords" title="Show passwords"><svg class="i" aria-hidden="true"><use href="#i-eye"/></svg></button>
+          <button class="btn danger" id="pwGo" type="button">Change password</button>
+        </div>
+        <div class="ok" id="pwOk"></div><div class="err" id="pwErr"></div>
+      </div>
+    </div></section>
+
+    <!-- ================================================== INTERNET -->
+    <section class="tab" id="tab-internet" aria-labelledby="pageTitle"><div class="grid">
+      <div class="card c7">
+        <div class="card-h">
+          <div><div class="eyebrow">Cloudflare servers · about 20 seconds</div><h2>Speed test</h2></div>
+          <button class="btn primary" id="stGo" type="button"><svg class="i" aria-hidden="true"><use href="#i-zap"/></svg>Run speed test</button>
+        </div>
+        <div class="speed-wrap">
+          <div class="speedo" id="speedo" role="img" aria-label="Speed gauge"></div>
+          <ol class="phases" id="stPhases">
+            <li data-p="ping"><span class="ib"><svg class="i" aria-hidden="true"><use href="#i-activity"/></svg></span><div class="ph-t"><div class="eyebrow">Ping</div><small id="stJitter">Response time</small></div><b id="stPing">—</b></li>
+            <li data-p="down"><span class="ib" style="--c:var(--s1)"><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span><div class="ph-t"><div class="eyebrow">Download</div><small>Receiving</small></div><b id="stDown">—</b></li>
+            <li data-p="up"><span class="ib" style="--c:var(--s2)"><svg class="i" aria-hidden="true"><use href="#i-up"/></svg></span><div class="ph-t"><div class="eyebrow">Upload</div><small>Sending</small></div><b id="stUp">—</b></li>
+          </ol>
+        </div>
+        <div class="status-line" role="status"><svg class="i" aria-hidden="true"><use href="#i-info"/></svg><span id="stStatus">Ready. Uses Cloudflare's speed test servers.</span></div>
+        <h3 class="h3">Recent tests</h3>
+        <div class="tablewrap"><table>
+          <thead><tr><th>When</th><th>Download</th><th>Upload</th><th>Ping</th><th>Server</th></tr></thead>
+          <tbody id="stHist"></tbody>
+        </table></div>
+      </div>
+      <div class="card c5">
+        <div class="card-h"><div><div class="eyebrow">Safaricom fibre</div><h2>Your internet line</h2></div><span class="ib"><svg class="i" aria-hidden="true"><use href="#i-globe"/></svg></span></div>
+        <dl class="dl" id="wanInfo"></dl>
+        <div class="note">Safaricom gives your router a shared "carrier" address (100.x.x.x); the public address is what websites see.</div>
+      </div>
+
+      <div class="card c7">
+        <div class="card-h"><div><div class="eyebrow">Recorded while this laptop is awake</div><h2>Outages</h2></div></div>
+        <div class="minis" style="grid-template-columns:repeat(3,minmax(0,1fr))">
+          <div class="mini"><div class="eyebrow">Last 24 hours</div><b id="o24">—</b><div class="sub" id="o24s"></div></div>
+          <div class="mini"><div class="eyebrow">Last 7 days</div><b id="o7">—</b><div class="sub" id="o7s"></div></div>
+          <div class="mini"><div class="eyebrow">Last 30 days</div><b id="o30">—</b><div class="sub" id="o30s"></div></div>
+        </div>
+        <h3 class="h3">Time offline per day · last 14 days</h3>
+        <div class="chart"><svg class="ch" id="chOut" style="height:160px"></svg></div>
+        <div class="tablewrap" style="margin-top:10px"><table>
+          <thead><tr><th>Started</th><th>Lasted</th><th>Cause</th></tr></thead>
+          <tbody id="outBody"></tbody>
+        </table></div>
+        <div class="note">"Internet down (router OK)" means the problem is on Safaricom's side.</div>
+      </div>
+      <div class="card c5">
+        <div class="card-h"><div><div class="eyebrow">Read from the router</div><h2>Fibre &amp; router health</h2></div><span class="ib"><svg class="i" aria-hidden="true"><use href="#i-cable"/></svg></span></div>
+        <div class="eyebrow">Fibre signal received</div>
+        <div class="val" id="fRx" style="margin-top:4px">—</div>
+        <div class="fmeter" id="fMeter"></div>
+        <div class="fscale"><span>−30 dBm</span><span>−5 dBm</span></div>
+        <div class="sub" id="fRxSub" style="margin-top:6px"></div>
+        <dl class="dl" id="routerInfo" style="margin-top:16px"></dl>
+        <div class="err" id="netErr"></div>
+      </div>
+    </div></section>
+
+    <!-- ================================================== USAGE -->
+    <section class="tab" id="tab-usage" aria-labelledby="pageTitle"><div class="grid">
+      <div class="card kpi c3"><div class="kpi-top"><span class="ib"><svg class="i" aria-hidden="true"><use href="#i-clock"/></svg></span><span class="eyebrow">Today</span></div><div class="val" id="uToday">—</div><div class="sub" id="uTodayS"></div></div>
+      <div class="card kpi c3"><div class="kpi-top"><span class="ib"><svg class="i" aria-hidden="true"><use href="#i-clock"/></svg></span><span class="eyebrow">Yesterday</span></div><div class="val" id="uYest">—</div><div class="sub" id="uYestS"></div></div>
+      <div class="card kpi c3"><div class="kpi-top"><span class="ib"><svg class="i" aria-hidden="true"><use href="#i-chart"/></svg></span><span class="eyebrow">Last 7 days</span></div><div class="val" id="u7">—</div><div class="sub" id="u7S"></div></div>
+      <div class="card kpi c3"><div class="kpi-top"><span class="ib"><svg class="i" aria-hidden="true"><use href="#i-chart"/></svg></span><span class="eyebrow">This month</span></div><div class="val" id="uMonth">—</div><div class="sub" id="uMonthS"></div></div>
+      <div class="card c12">
+        <div class="card-h">
+          <div><div class="eyebrow">This laptop's Wi-Fi traffic · last 30 days</div><h2>Data used per day</h2></div>
+          <div class="legend"><span class="k sq" style="--c:var(--s1)"><i></i>Download</span><span class="k sq" style="--c:var(--s2)"><i></i>Upload</span></div>
+        </div>
+        <div class="sub" id="uStats" style="margin:-6px 0 10px"></div>
+        <div class="chart"><svg class="ch" id="chUsage" style="height:250px"></svg></div>
+        <div class="note">Counts this laptop's Wi-Fi traffic only, from the day tracking started. Your router doesn't report other devices' usage. See the Apps section for a breakdown by app.</div>
+      </div>
+    </div></section>
+
+    <!-- ================================================== APPS -->
+    <section class="tab" id="tab-apps" aria-labelledby="pageTitle"><div class="grid">
+      <div class="card kpi c3"><div class="kpi-top"><span class="ib"><svg class="i" aria-hidden="true"><use href="#i-apps"/></svg></span><span class="eyebrow">Apps online now</span></div><div class="val" id="aCount">—</div><div class="sub" id="aCountS"></div></div>
+      <div class="card kpi c3"><div class="kpi-top"><span class="ib" style="--c:var(--s2)"><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span><span class="eyebrow">Data used today · all apps</span></div><div class="val" id="aDay">—</div><div class="sub" id="aDayS"></div></div>
+      <div class="card kpi c3"><div class="kpi-top"><span class="ib" style="--c:var(--s3)"><svg class="i" aria-hidden="true"><use href="#i-chart"/></svg></span><span class="eyebrow">Most data today</span></div><div class="val" id="aTop" style="font-size:22px">—</div><div class="sub" id="aTopS"></div></div>
+      <div class="card kpi c3"><div class="kpi-top"><span class="ib" style="--c:var(--s4)"><svg class="i" aria-hidden="true"><use href="#i-link"/></svg></span><span class="eyebrow">Open connections</span></div><div class="val" id="aConns">—</div><div class="sub" id="aConnsS"></div></div>
+
+      <div class="card c12">
+        <div class="card-h"><div><div class="eyebrow">This laptop · biggest data user first</div><h2>Apps online now</h2></div><div class="sub" id="appsUpdated"></div></div>
+        <div class="tablewrap"><table>
+          <thead><tr><th>App</th><th style="width:30%">Data today on this network</th><th>Conns</th><th>Talking to</th><th>Online today</th></tr></thead>
+          <tbody id="appsBody"><tr><td colspan="5" class="empty">Looking…</td></tr></tbody>
+        </table></div>
+        <div class="err" id="appsErr"></div>
+        <div class="note">Click an app to see every server it's connected to. Data figures come from Windows' own per-app counters (the same as Settings › Network › Data usage), which Windows updates about once a minute. Your router can't see which apps run on other phones or computers.</div>
+      </div>
+
+      <div class="card c12">
+        <div class="card-h">
+          <div><div class="eyebrow">All Wi-Fi networks · from Windows' records</div><h2>Data used per app</h2></div>
+          <label class="field" style="flex-direction:row;align-items:center;gap:10px">Period
+            <select id="auRange">
+              <option value="today">Today</option><option value="yesterday">Yesterday</option>
+              <option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="60">Last 60 days</option>
+            </select>
+          </label>
+        </div>
+        <div class="sub" id="auSummary" style="margin:-6px 0 8px"></div>
+        <div class="tablewrap"><table>
+          <thead><tr><th>App</th><th>Downloaded</th><th>Uploaded</th><th style="width:34%">Total</th><th>Share</th></tr></thead>
+          <tbody id="auBody"><tr><td colspan="5" class="empty">Loading…</td></tr></tbody>
+        </table></div>
+        <div id="auAppBox" hidden style="margin-top:18px">
+          <div class="card-h" style="margin-bottom:8px"><div><div class="eyebrow">Data per day · last 60 days</div><h2 id="auAppTitle"></h2></div>
+            <div class="legend"><span class="k sq" style="--c:var(--s1)"><i></i>Download</span><span class="k sq" style="--c:var(--s2)"><i></i>Upload</span></div></div>
+          <div class="chart"><svg class="ch" id="chAppUsage" style="height:210px"></svg></div>
+        </div>
+        <div class="err" id="auErr"></div>
+        <div class="note">Windows keeps these records for about 60 days, so history goes back further than the dashboard itself. Click an app for its daily chart. Older days load in the background the first time.</div>
+      </div>
+
+      <div class="card c12">
+        <div class="card-h">
+          <div><div class="eyebrow">Time with at least one connection open</div><h2>Time online per app</h2></div>
+          <label class="field" style="flex-direction:row;align-items:center;gap:10px">Day<select id="appsDay"></select></label>
+        </div>
+        <div class="tablewrap"><table>
+          <thead><tr><th>App</th><th style="width:40%">Time online</th><th>First seen</th><th>Last seen</th><th>Most connections</th></tr></thead>
+          <tbody id="appsDayBody"></tbody>
+        </table></div>
+        <div class="note">Counts time an app had an internet connection open while this laptop was awake: how long it was online, not how much data it used (that's in the table above).</div>
+      </div>
+    </div></section>
+
+    <!-- ================================================== LAPTOP -->
+    <section class="tab" id="tab-laptop" aria-labelledby="pageTitle"><div class="grid">
+      <div class="card gauge-card c3"><div class="kpi-top"><span class="ib"><svg class="i" aria-hidden="true"><use href="#i-cpu"/></svg></span><span class="eyebrow">Processor</span></div><div id="gCpu"></div><div class="sub" id="lCpuS"></div></div>
+      <div class="card gauge-card c3"><div class="kpi-top"><span class="ib"><svg class="i" aria-hidden="true"><use href="#i-memory"/></svg></span><span class="eyebrow">Memory</span></div><div id="gMem"></div><div class="sub" id="lMemS"></div></div>
+      <div class="card gauge-card c3"><div class="kpi-top"><span class="ib"><svg class="i" aria-hidden="true"><use href="#i-thermo"/></svg></span><span class="eyebrow">Temperature</span></div><div id="gTemp"></div><div class="sub" id="lTempS"></div></div>
+      <div class="card gauge-card c3"><div class="kpi-top"><span class="ib"><svg class="i" aria-hidden="true"><use href="#i-battery"/></svg></span><span class="eyebrow">Battery</span></div><div id="gBatt"></div><div class="sub" id="lBattS"></div></div>
+
+      <div class="card gauge-card c3"><div class="kpi-top"><span class="ib"><svg class="i" aria-hidden="true"><use href="#i-monitor"/></svg></span><span class="eyebrow">Graphics</span></div><div id="gGpu"></div><div class="sub" id="lGpuS"></div></div>
+      <div class="card kpi c3">
+        <div class="kpi-top"><span class="ib"><svg class="i" aria-hidden="true"><use href="#i-disk"/></svg></span><span class="eyebrow">Disk activity</span></div>
+        <div class="val" id="lDisk">—</div>
+        <div class="meter" style="margin:12px 0 10px"><i id="lDiskBar" style="width:0"></i></div>
+        <div class="sub" id="lDiskS"></div>
+      </div>
+      <div class="card c6">
+        <div class="card-h"><div><div class="eyebrow">Fixed drives</div><h2>Storage</h2></div></div>
+        <div id="lDrives"></div>
+      </div>
+
+      <div class="card c6">
+        <div class="card-h">
+          <div><div class="eyebrow">Last 5 minutes · %</div><h2>CPU, memory &amp; GPU</h2></div>
+          <div class="legend"><span class="k" style="--c:var(--s1)"><i></i>CPU</span><span class="k" style="--c:var(--s2)"><i></i>Memory</span><span class="k" style="--c:var(--s3)"><i></i>GPU</span></div>
+        </div>
+        <div class="chart"><svg class="ch" id="chSysLoad" style="height:200px"></svg></div>
+      </div>
+      <div class="card c6">
+        <div class="card-h"><div><div class="eyebrow">Last 5 minutes · °C</div><h2>Temperature</h2></div></div>
+        <div class="chart"><svg class="ch" id="chSysTemp" style="height:200px"></svg></div>
+      </div>
+
+      <div class="card c12">
+        <div class="card-h"><div><div class="eyebrow">Grouped like Task Manager</div><h2>Programs using the laptop the most</h2></div><div class="sub" id="lProcS"></div></div>
+        <div class="tablewrap"><table>
+          <thead><tr><th>Program</th>
+            <th aria-sort="descending"><button class="th-b" type="button" data-sort="cpu">CPU</button></th>
+            <th aria-sort="none"><button class="th-b" type="button" data-sort="mem">Memory</button></th>
+            <th aria-sort="none"><button class="th-b" type="button" data-sort="gpu">GPU</button></th>
+            <th>Processes</th><th><span class="sr">Actions</span></th></tr></thead>
+          <tbody id="lProcBody"><tr><td colspan="6" class="empty">Measuring…</td></tr></tbody>
+        </table></div>
+        <div class="ok" id="lOk"></div><div class="err" id="lErr"></div>
+        <div class="note">Click a column to sort. "End task" closes every window of that program right away, so save your work first. Windows' own core programs can't be ended from here. Temperature is the laptop's main sensor (Windows "thermal zone"), which runs a little below the CPU core's own reading.</div>
+      </div>
+    </div></section>
+  </main>
+</div>
+
+<div class="toasts" id="toasts" role="status" aria-live="polite"></div>
+
+<div class="modal" id="palette" hidden>
+  <div class="dialog" role="dialog" aria-modal="true" aria-label="Command palette">
+    <div class="pal-in"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg>
+      <input id="palIn" type="text" role="combobox" aria-expanded="true" aria-controls="palList" aria-autocomplete="list" placeholder="Search sections, actions, devices, apps…" autocomplete="off" spellcheck="false">
+      <kbd class="kbd">Esc</kbd></div>
+    <div class="pal-list" id="palList" role="listbox" aria-label="Results"></div>
+    <div class="pal-foot"><span><kbd class="kbd">↑</kbd> <kbd class="kbd">↓</kbd> move</span><span><kbd class="kbd">Enter</kbd> run</span><span><kbd class="kbd">Ctrl</kbd> + <kbd class="kbd">K</kbd> open from anywhere</span></div>
+  </div>
+</div>
+<div class="modal" id="help" hidden>
+  <div class="dialog help" role="dialog" aria-modal="true" aria-labelledby="helpT">
+    <div class="help-h"><h2 id="helpT">Keyboard shortcuts</h2><button class="btn sm icon" id="helpX" type="button" aria-label="Close"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+    <dl class="keys">
+      <dt><kbd>Ctrl</kbd>+<kbd>K</kbd> or <kbd>/</kbd></dt><dd>Search sections, actions, devices and apps</dd>
+      <dt><kbd>1</kbd> … <kbd>7</kbd></dt><dd>Jump to a section</dd>
+      <dt><kbd>T</kbd></dt><dd>Switch light / dark theme</dd>
+      <dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Step through a focused chart (Tab to it first)</dd>
+      <dt><kbd>?</kbd></dt><dd>Show this list</dd>
+      <dt><kbd>Esc</kbd></dt><dd>Close dialogs and chart readouts</dd>
+    </dl>
+  </div>
+</div>
+
+<script>
+'use strict';
+/* =================================================================== setup */
+const WINDOW_MS = 5 * 60 * 1000;
+const CF = 'https://speed.cloudflare.com';
+const TABS = [
+  { id: 'overview', name: 'Overview', icon: 'gauge', desc: 'Live connection' },
+  { id: 'fup', name: 'FUP', icon: 'home', desc: 'Whole house against your fair usage limit' },
+  { id: 'devices', name: 'Devices', icon: 'devices', desc: 'Who is on your Wi-Fi' },
+  { id: 'internet', name: 'Internet', icon: 'globe', desc: 'Speed, outages and fibre' },
+  { id: 'usage', name: 'Data usage', icon: 'chart', desc: 'This laptop, day by day' },
+  { id: 'apps', name: 'Apps', icon: 'apps', desc: 'Per-app network activity' },
+  { id: 'laptop', name: 'Laptop', icon: 'laptop', desc: 'System health' },
+];
+let hist = [], current = null, networks = [], devState = null, internet = null, usage = null;
+let apps = null, appsErr = null, appUsage = null, auApp = null, auTop = null, auDay = null, sys = null, sysErr = null, procSort = 'cpu';
+let lastEventId = 0, events = [], busy = false, eventsPrimed = false, activeTab = '';
+const appsOpen = new Set();
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const RM = matchMedia('(prefers-reduced-motion: reduce)');
+const prefs = (() => {
+  let p = {}; try { p = JSON.parse(localStorage.getItem('dashPrefs') || '{}'); } catch {}
+  return { theme: p.theme === 'light' ? 'light' : 'dark', fx: p.fx !== false };
+})();
+const fxOn = () => prefs.fx && !RM.matches;
+const ic = (n, c = '') => `<svg class="i${c ? ' ' + c : ''}" aria-hidden="true"><use href="#i-${n}"/></svg>`;
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+const num = v => v != null && Number.isFinite(+v);
+function setHTML(el, html){ if (el && el._h !== html){ el._h = html; el.innerHTML = html; } }
+function hashStr(s){ let h = 2166136261; for (let i = 0; i < s.length; i++){ h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
+
+/* =================================================================== formatting */
+function fmtRate(bps){
+  if (!num(bps)) return '—';
+  const m = bps * 8 / 1e6;
+  return m >= 1 ? `${m.toFixed(m >= 100 ? 0 : 1)}<span class="unit">Mbps</span>` : `${(bps * 8 / 1e3).toFixed(0)}<span class="unit">kbps</span>`;
+}
+function mbpsTxt(m){ if (!num(m)) return '—'; return m >= 1 ? `${m.toFixed(m >= 100 ? 0 : 1)} Mbps` : `${Math.round(m * 1000)} kbps`; }
+const rateTxt = bps => num(bps) ? mbpsTxt(bps * 8 / 1e6) : '—';
+function fmtMbps(m){ return num(m) ? `${m >= 100 ? m.toFixed(0) : m.toFixed(1)}<span class="unit">Mbps</span>` : '—'; }
+const axMbps = v => v === 0 ? '0' : v >= 1 ? `${+v.toFixed(1)}M` : `${Math.round(v * 1000)}k`;
+function fmtBytes(b, html){
+  if (!num(b)) return '—';
+  const u = ['B', 'KB', 'MB', 'GB', 'TB']; let i = 0;
+  while (b >= 1024 && i < u.length - 1){ b /= 1024; i++; }
+  const n = b.toFixed(i >= 3 ? 2 : i ? 1 : 0);
+  return html ? `${n}<span class="unit">${u[i]}</span>` : `${n} ${u[i]}`;
+}
+function fmtDur(sec){
+  sec = Math.round(sec || 0);
+  if (sec < 60) return sec + 's';
+  if (sec < 3600) return Math.floor(sec / 60) + 'm ' + (sec % 60) + 's';
+  if (sec < 86400) return Math.floor(sec / 3600) + 'h ' + Math.floor(sec % 3600 / 60) + 'm';
+  return Math.floor(sec / 86400) + 'd ' + Math.floor(sec % 86400 / 3600) + 'h';
+}
+function ago(ms){
+  if (!ms) return '—';
+  const s = (Date.now() - ms) / 1000;
+  if (s < 60) return 'just now';
+  if (s < 3600) return Math.floor(s / 60) + ' min ago';
+  if (s < 86400) return Math.floor(s / 3600) + ' h ago';
+  return Math.floor(s / 86400) + ' days ago';
+}
+function when(ms){ const d = new Date(ms); return d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' }) + ' ' + d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }); }
+const timeTxt = ms => new Date(ms).toLocaleTimeString();
+function dayKey(d){ return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+function quality(rssi){
+  if (rssi == null) return { label: 'No signal', cls: 'bad', c: '--bad' };
+  if (rssi >= -55) return { label: 'Excellent', cls: 'good', c: '--good' };
+  if (rssi >= -67) return { label: 'Good', cls: 'good', c: '--good' };
+  if (rssi >= -75) return { label: 'Fair', cls: 'warn', c: '--warn' };
+  return { label: 'Weak', cls: 'bad', c: '--bad' };
+}
+function pingQ(ms){
+  if (ms == null) return { label: 'No reply', cls: 'bad', text: 'No reply from the internet' };
+  if (ms < 30) return { label: 'Great', cls: 'good', text: 'Great for gaming & calls' };
+  if (ms < 80) return { label: 'Fine', cls: 'good', text: 'Fine for most things' };
+  if (ms < 150) return { label: 'Laggy', cls: 'warn', text: 'Noticeable lag' };
+  return { label: 'Slow', cls: 'bad', text: 'Slow responses' };
+}
+const chip = (text, cls = '', icon = '') => `<span class="chip${cls ? ' ' + cls : ''}">${icon ? ic(icon) : ''}${esc(text)}</span>`;
+function setChip(el, text, cls){ el.className = `chip dot ${cls || ''}`; el.textContent = text; }
+function sigBars(pct){
+  const n = pct >= 80 ? 4 : pct >= 60 ? 3 : pct >= 35 ? 2 : pct > 0 ? 1 : 0;
+  return '<span class="bars" aria-hidden="true">' + [5, 8, 11, 14].map((h, i) => `<span style="height:${h}px" class="${i < n ? 'on' : ''}"></span>`).join('') + '</span>';
+}
+const meter = (pct, color = '--accent', cls = '') => `<div class="meter ${cls}" style="--c:var(${color})"><i style="width:${clamp(pct / 100) * 100}%"></i></div>`;
+const PAL4 = ['--s1', '--s2', '--s3', '--s4'];
+const mono = name => { const s = String(name || '?').replace(/^Windows service: /, ''); return esc((s.match(/[A-Za-z0-9]/) || ['?'])[0].toUpperCase()); };
+const avaColor = key => PAL4[hashStr(String(key)) % 4];
+
+/* =================================================================== server calls */
+async function getJSON(url){ const r = await fetch(url, { cache: 'no-store' }); const j = await r.json(); if (j && j.error && r.status >= 400) throw new Error(j.error); return j; }
+async function post(url, body){
+  const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Dashboard': '1' }, body: JSON.stringify(body) });
+  return r.json();
+}
+async function cmd(op, payload){ const r = await post('/api/cmd', Object.assign({ op }, payload)); if (!r.ok) throw new Error(r.error || 'Failed'); return r; }
+function flash(okId, errId, okMsg, err){
+  $(okId).textContent = err ? '' : okMsg; $(errId).textContent = err ? (err.message || err) : '';
+  if (!err){ toast('Done', okMsg, 'good', 'check'); setTimeout(() => { if ($(okId).textContent === okMsg) $(okId).textContent = ''; }, 6000); }
+}
+
+/* =================================================================== toasts */
+function toast(title, text, kind = 'info', icon = 'info'){
+  const box = $('toasts'), t = document.createElement('div');
+  t.className = `toast ${kind}`;
+  t.innerHTML = `<span class="ib">${ic(icon)}</span><div class="tx"><b></b><span></span></div><button class="x" type="button" aria-label="Dismiss">${ic('x')}</button>`;
+  t.querySelector('b').textContent = title;
+  t.querySelector('.tx span').textContent = text || '';
+  box.appendChild(t);
+  requestAnimationFrame(() => requestAnimationFrame(() => t.classList.add('on')));
+  const kill = () => { t.classList.remove('on'); setTimeout(() => t.remove(), 260); };
+  t.querySelector('.x').addEventListener('click', kill);
+  setTimeout(kill, 6000);
+  while (box.children.length > 4) box.firstElementChild.remove();
+}
+
+/* =================================================================== number tweening */
+const tweens = new WeakMap();
+function tween(el, to, render, dur = 600){
+  if (!el) return;
+  if (!num(to)){ tweens.delete(el); el._v = null; el.innerHTML = render(null); return; }
+  const from = el._v; el._v = +to;
+  if (!num(from) || RM.matches || from === +to){ tweens.delete(el); el.innerHTML = render(+to); return; }
+  const token = {}, t0 = performance.now(); tweens.set(el, token);
+  const step = now => {
+    if (tweens.get(el) !== token) return;
+    const k = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - k, 3);
+    el.innerHTML = render(from + (to - from) * e);
+    if (k < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+/* =================================================================== chart engine */
+const charts = new Map();
+const NS = 'http://www.w3.org/2000/svg';
+function svgEl(tag, attrs, parent){ const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; }
+function niceStep(raw){ const p = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / p; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * p; }
+function yScale(vals, o, count = 4){
+  let lo = o.min ?? (vals.length ? Math.min(...vals) : 0), hi = o.max ?? (vals.length ? Math.max(...vals) : 1);
+  if (o.fitMax != null) hi = Math.max(o.fitMax, vals.length ? Math.max(...vals) : 0);
+  if (o.min != null && o.max != null && o.fitMax == null){ const st = (hi - lo) / count; return { lo, hi, ticks: Array.from({ length: count + 1 }, (_, i) => lo + st * i) }; }
+  if (hi <= lo) hi = lo + 1;
+  const step = niceStep((hi - lo) / count);
+  const a = o.min != null ? lo : Math.floor(lo / step) * step;
+  const b = a + Math.ceil((hi - a) / step - 1e-9) * step;
+  const ticks = []; for (let v = a; v <= b + step * 1e-6; v += step) ticks.push(+v.toPrecision(12));
+  return { lo: a, hi: b, ticks };
+}
+function byteScale(max){
+  const U = ['B', 'KB', 'MB', 'GB', 'TB']; let k = 0, m = max;
+  while (m >= 1024 * 0.95 && k < U.length - 1){ m /= 1024; k++; }
+  const step = niceStep(m / 3), top = Math.ceil(m / step - 1e-9) * step, unit = Math.pow(1024, k), ticks = [];
+  for (let v = 0; v <= top + step * 1e-6; v += step) ticks.push(v * unit);
+  return { hi: top * unit, ticks, fmt: v => `${+(v / unit).toFixed(2)} ${U[k]}` };
+}
+// monotone cubic (Fritsch-Carlson): smooth, never overshoots the data
+function smooth(p){
+  const n = p.length; if (!n) return '';
+  const f = v => v.toFixed(1);
+  if (n < 3) return 'M' + p.map(q => f(q[0]) + ',' + f(q[1])).join('L');
+  const dx = [], m = [], t = [];
+  for (let i = 0; i < n - 1; i++){ dx[i] = p[i + 1][0] - p[i][0]; m[i] = dx[i] ? (p[i + 1][1] - p[i][1]) / dx[i] : 0; }
+  t[0] = m[0]; t[n - 1] = m[n - 2];
+  for (let i = 1; i < n - 1; i++) t[i] = m[i - 1] * m[i] <= 0 ? 0 : (m[i - 1] + m[i]) / 2;
+  for (let i = 0; i < n - 1; i++){
+    if (m[i] === 0){ t[i] = 0; t[i + 1] = 0; continue; }
+    const a = t[i] / m[i], b = t[i + 1] / m[i], s = a * a + b * b;
+    if (s > 9){ const k = 3 / Math.sqrt(s); t[i] = k * a * m[i]; t[i + 1] = k * b * m[i]; }
+  }
+  let d = `M${f(p[0][0])},${f(p[0][1])}`;
+  for (let i = 0; i < n - 1; i++){
+    const h = dx[i] / 3;
+    d += `C${f(p[i][0] + h)},${f(p[i][1] + t[i] * h)} ${f(p[i + 1][0] - h)},${f(p[i + 1][1] - t[i + 1] * h)} ${f(p[i + 1][0])},${f(p[i + 1][1])}`;
+  }
+  return d;
+}
+function chartState(svg, kind){
+  let st = charts.get(svg);
+  if (st) return st;
+  st = { svg, kind, hover: null, key: '', sp: [] };
+  svg.classList.add('ch');
+  svg.setAttribute('tabindex', '0');
+  svg.setAttribute('role', 'img');
+  const wrap = svg.parentElement;
+  st.tip = document.createElement('div'); st.tip.className = 'tip'; st.tip.setAttribute('aria-hidden', 'true'); wrap.appendChild(st.tip);
+  st.live = document.createElement('div'); st.live.className = 'sr'; st.live.setAttribute('aria-live', 'polite'); wrap.appendChild(st.live);
+  const pos = e => { const r = svg.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+  svg.addEventListener('pointermove', e => { st.hover = pos(e); drawChart(st); });
+  svg.addEventListener('pointerdown', e => { st.hover = pos(e); drawChart(st); });
+  svg.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse'){ st.hover = null; drawChart(st); } });
+  svg.addEventListener('blur', () => { st.hover = null; drawChart(st); });
+  svg.addEventListener('keydown', e => {
+    const n = st.count || 0;
+    if (!n || !['ArrowLeft', 'ArrowRight', 'Home', 'End', 'Escape'].includes(e.key)) return;
+    if (e.key === 'Escape'){ st.hover = null; drawChart(st); return; }
+    let i = st.hover == null ? n - 1 : (st.hoverIdx ?? n - 1);
+    if (st.hover != null){
+      if (e.key === 'ArrowLeft') i = Math.max(0, i - 1);
+      else if (e.key === 'ArrowRight') i = Math.min(n - 1, i + 1);
+      else if (e.key === 'Home') i = 0;
+      else i = n - 1;
+    }
+    e.preventDefault(); st.hover = { i }; drawChart(st);
+    st.live.textContent = st.tip.innerText.replace(/\s+/g, ' ');
+  });
+  new ResizeObserver(() => drawChart(st)).observe(svg);
+  charts.set(svg, st);
+  return st;
+}
+function drawChart(st){
+  if (!st.svg.clientWidth) return;
+  if (st.kind === 'line'){ if (st.series) drawLine(st); }
+  else if (st.items) drawBars(st);
+}
+function showTip(st, x, title, rows){
+  const tip = st.tip;
+  tip.innerHTML = `<div class="tt">${esc(title)}</div>` + rows.map(r =>
+    `<div class="tr"><i${r.c ? ` style="--c:var(${r.c})"` : ' class="none"'}></i><b>${esc(r.v)}</b><span>${esc(r.l)}</span></div>`).join('');
+  const W = st.svg.clientWidth, tw = tip.offsetWidth;
+  let left = x + 16; if (left + tw > W) left = x - tw - 16;
+  tip.style.left = Math.max(0, left) + 'px'; tip.style.top = (st.svg.offsetTop + 6) + 'px';
+  tip.classList.add('on');
+}
+const hideTip = st => st.tip.classList.remove('on');
+function nearestIdx(pts, t){
+  let lo = 0, hi = pts.length - 1;
+  while (hi - lo > 1){ const mid = (lo + hi) >> 1; if (pts[mid].t < t) lo = mid; else hi = mid; }
+  return Math.abs(pts[lo].t - t) <= Math.abs(pts[hi].t - t) ? lo : hi;
+}
+const defFmt = v => Math.abs(v) >= 100 ? String(Math.round(v)) : String(+v.toFixed(2));
+
+function lineChart(svg, series, opts = {}){ const st = chartState(svg, 'line'); st.series = series; st.opts = opts; drawChart(st); }
+function drawLine(st){
+  const { svg, series, opts } = st;
+  const W = svg.clientWidth, H = svg.clientHeight || 180;
+  const pl = opts.pl ?? 46, pr = 14, pt = 12, pb = 24, base = H - pb;
+  const now = Date.now(), win = opts.window || WINDOW_MS, t0 = now - win;
+  const pts = (opts.data || hist).filter(h => h && h.t >= t0 - 5000);
+  const vals = [];
+  for (const s of series) for (const h of pts){ const v = s.get(h); if (num(v)) vals.push(+v); }
+  const sc = yScale(vals, opts, opts.ticks || 4);
+  const x = t => pl + (t - t0) / win * (W - pl - pr);
+  const y = v => pt + (1 - clamp((v - sc.lo) / (sc.hi - sc.lo))) * (base - pt);
+  if (!st.gAx){
+    svg.innerHTML = '';
+    st.defs = svgEl('defs', {}, svg); st.gAx = svgEl('g', {}, svg); st.gSer = svgEl('g', {}, svg); st.gX = svgEl('g', {}, svg);
+  }
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  const key = `${W}x${H}|${sc.lo}|${sc.hi}|${win}`;
+  if (st.key !== key){
+    st.key = key;
+    let g = '';
+    sc.ticks.forEach(v => { const yy = Math.round(y(v)) + .5; g += `<line class="gl" x1="${pl}" x2="${W - pr}" y1="${yy}" y2="${yy}"/><text class="ax" x="${pl - 8}" y="${yy + 3.5}" text-anchor="end">${esc((opts.fmt || defFmt)(v))}</text>`; });
+    for (let k = 5; k >= 0; k--){
+      const xx = x(now - win * k / 5), mins = Math.round(win / 60000 * k / 5);
+      g += `<text class="ax" x="${xx.toFixed(1)}" y="${H - 6}" text-anchor="${k === 0 ? 'end' : k === 5 ? 'start' : 'middle'}">${k ? '−' + mins + 'm' : 'now'}</text>`;
+    }
+    st.gAx.innerHTML = g;
+  }
+  const lastT = pts.length ? pts[pts.length - 1].t : 0, isLive = now - lastT < 15000;
+  series.forEach((s, k) => {
+    let sp = st.sp[k];
+    if (!sp){
+      const gid = `${svg.id}-g${k}`;
+      const grad = svgEl('linearGradient', { id: gid, x1: 0, y1: 0, x2: 0, y2: 1 }, st.defs);
+      svgEl('stop', { offset: '0', class: 'st0' }, grad); svgEl('stop', { offset: '1', class: 'st1' }, grad);
+      const g = svgEl('g', {}, st.gSer);
+      sp = st.sp[k] = { grad, g, area: svgEl('path', { fill: `url(#${gid})` }, g), line: svgEl('path', { class: 'ln' }, g),
+        halo: svgEl('circle', { class: 'halo', r: 4 }, g), dot: svgEl('circle', { class: 'dot', r: 4 }, g) };
+    }
+    sp.g.style.setProperty('--c', `var(${s.color})`); sp.grad.style.setProperty('--c', `var(${s.color})`);
+    const segs = []; let cur = [], prevT = null;
+    for (const h of pts){
+      const v = s.get(h);
+      if (!num(v)){ if (cur.length) segs.push(cur); cur = []; prevT = null; continue; }
+      if (prevT != null && h.t - prevT > (opts.gap || 15000)){ segs.push(cur); cur = []; }
+      cur.push([x(h.t), y(+v)]); prevT = h.t;
+    }
+    if (cur.length) segs.push(cur);
+    sp.line.setAttribute('d', segs.map(smooth).join(''));
+    sp.area.setAttribute('d', opts.area === false ? '' : segs.filter(q => q.length > 1).map(q => smooth(q) + `L${q[q.length - 1][0].toFixed(1)},${base}L${q[0][0].toFixed(1)},${base}Z`).join(''));
+    const last = segs.length ? segs[segs.length - 1][segs[segs.length - 1].length - 1] : null;
+    [sp.dot, sp.halo].forEach(c => { if (last){ c.setAttribute('cx', last[0].toFixed(1)); c.setAttribute('cy', last[1].toFixed(1)); } });
+    sp.dot.style.display = last ? '' : 'none';
+    sp.halo.style.display = last && isLive ? '' : 'none';
+  });
+  st.count = pts.length;
+  if (st.hover && pts.length){
+    let i;
+    if (st.hover.x != null) i = nearestIdx(pts, t0 + (st.hover.x - pl) / (W - pl - pr) * win);
+    else i = clamp(st.hover.i, 0, pts.length - 1);
+    st.hoverIdx = i;
+    const h = pts[i], xx = x(h.t);
+    let g = `<line class="xh" x1="${xx.toFixed(1)}" x2="${xx.toFixed(1)}" y1="${pt}" y2="${base}"/>`;
+    const rows = series.map(s => {
+      const v = s.get(h);
+      if (num(v)) g += `<circle class="xd" style="--c:var(${s.color})" cx="${xx.toFixed(1)}" cy="${y(+v).toFixed(1)}" r="4.5"/>`;
+      return { c: s.color, v: num(v) ? (s.fmt || defFmt)(+v) : '—', l: s.label };
+    });
+    st.gX.innerHTML = g;
+    showTip(st, xx, timeTxt(h.t), rows);
+  } else { st.gX.innerHTML = ''; hideTip(st); }
+  if (opts.aria) svg.setAttribute('aria-label', opts.aria());
+}
+
+function barChart(svg, items, o = {}){ const st = chartState(svg, 'bar'); st.items = items; st.o = o; drawChart(st); }
+function barPath(x, y, w, h, r){
+  const f = v => v.toFixed(1);
+  if (r <= 0) return `M${f(x)},${f(y)}H${f(x + w)}V${f(y + h)}H${f(x)}Z`;
+  r = Math.min(r, h);
+  return `M${f(x)},${f(y + h)}V${f(y + r)}Q${f(x)},${f(y)} ${f(x + r)},${f(y)}H${f(x + w - r)}Q${f(x + w)},${f(y)} ${f(x + w)},${f(y + r)}V${f(y + h)}Z`;
+}
+function drawBars(st){
+  const { svg, items, o } = st;
+  const W = svg.clientWidth, H = svg.clientHeight || 180, n = items.length;
+  const axis = o.axis !== false;
+  const pl = axis ? (o.pl ?? 58) : 4, pr = 6, pt = o.valueLabels ? 16 : 10, pb = 22, base = H - pb;
+  const totals = items.map(it => it.values.reduce((a, b) => a + (b || 0), 0));
+  const sc = o.bytes ? byteScale(Math.max(o.minMax || 1, ...totals)) : yScale(totals, { min: 0, fitMax: o.minMax ?? 1 }, 3);
+  const max = sc.hi || 1;
+  const slot = (W - pl - pr) / Math.max(1, n), bw = Math.max(2, Math.min(24, slot * 0.62));
+  const hgt = v => Math.max(0, v) / max * (base - pt);
+  let hi = -1;
+  if (st.hover){
+    hi = st.hover.x != null ? Math.floor((st.hover.x - pl) / slot) : clamp(st.hover.i, 0, n - 1);
+    if (hi < 0 || hi >= n) hi = -1;
+  }
+  st.count = n; st.hoverIdx = hi >= 0 ? hi : null;
+  let g = '';
+  if (axis) sc.ticks.forEach(v => { const yy = Math.round(base - hgt(v)) + .5; g += `<line class="gl" x1="${pl}" x2="${W - pr}" y1="${yy}" y2="${yy}"/><text class="ax" x="${pl - 8}" y="${yy + 3.5}" text-anchor="end">${esc(sc.fmt ? sc.fmt(v) : (o.tick || o.fmt)(v))}</text>`; });
+  else g += `<line class="gl" x1="${pl}" x2="${W - pr}" y1="${base + .5}" y2="${base + .5}"/>`;
+  if (hi >= 0) g += `<rect class="col-hot" x="${(pl + hi * slot).toFixed(1)}" y="${pt}" width="${slot.toFixed(1)}" height="${base - pt}" rx="6"/>`;
+  const every = o.every || Math.max(1, Math.ceil(n / Math.max(3, Math.floor((W - pl) / 62))));
+  const colorOf = (it, k) => it.hl && k === 0 ? (o.hlColor || '--s2') : o.colors[k];
+  const hlIdx = items.findIndex(it => it.hl);
+  const grow = !st.grown && fxOn();
+  items.forEach((it, i) => {
+    const cx = pl + slot * (i + .5), x0 = cx - bw / 2;
+    let y0 = base, drawn = 0;
+    const segs = it.values.map((v, k) => ({ k, h: hgt(v || 0) })).filter(sg => sg.h > .4);
+    segs.forEach((sg, j) => {
+      const gap = j > 0 ? 2 : 0, top = y0 - sg.h, h = Math.max(0, sg.h - gap);
+      if (h > 0) g += `<path class="bar${i === hi ? ' hot' : ''}" d="${barPath(x0, top, bw, h, j === segs.length - 1 ? Math.min(4, bw / 2) : 0)}" style="--c:var(${colorOf(it, sg.k)})${grow ? `;animation-delay:${i * 14}ms` : ''}"/>`;
+      y0 = top; drawn++;
+    });
+    if (o.valueLabels && totals[i] > 0) g += `<text class="vl" x="${cx.toFixed(1)}" y="${(y0 - 5).toFixed(1)}">${esc(o.fmt(totals[i]))}</text>`;
+    // x labels: every Nth, the highlighted one always, and never one that would collide with it
+    if (it.hl || (i % every === 0 && (hlIdx < 0 || Math.abs(i - hlIdx) >= every))) g += `<text class="ax${it.hl ? ' axhl' : ''}" x="${cx.toFixed(1)}" y="${H - 6}" text-anchor="middle">${esc(it.label)}</text>`;
+  });
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  svg.innerHTML = g;
+  if (grow && n){ st.grown = true; svg.classList.add('grow'); setTimeout(() => svg.classList.remove('grow'), 1400); }
+  if (hi >= 0){
+    const it = items[hi];
+    const rows = it.values.map((v, k) => ({ c: colorOf(it, k), v: o.fmt(v || 0), l: (o.names && o.names[k]) || '' }));
+    if (it.values.length > 1) rows.push({ c: '', v: o.fmt(totals[hi]), l: 'Total' });
+    showTip(st, pl + slot * (hi + .5) + bw / 2, it.title || it.label, rows);
+  } else hideTip(st);
+  if (o.aria) svg.setAttribute('aria-label', o.aria());
+}
+function spark(svg, data, get, color, o = {}){
+  const W = svg.clientWidth, H = svg.clientHeight || 46; if (!W) return;
+  const now = Date.now(), t0 = now - WINDOW_MS;
+  const pts = data.filter(h => h && h.t >= t0).map(h => [h.t, get(h)]).filter(p => num(p[1]));
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  if (pts.length < 2){ setHTML(svg, ''); return; }
+  const ys = pts.map(p => +p[1]);
+  let lo = o.min ?? Math.min(...ys), hi = o.max ?? Math.max(...ys);
+  if (o.fitMax != null) hi = Math.max(hi, o.fitMax);
+  if (hi <= lo) hi = lo + 1;
+  const P = pts.map(p => [3 + (p[0] - t0) / WINDOW_MS * (W - 8), 4 + (1 - clamp((p[1] - lo) / (hi - lo))) * (H - 8)]);
+  const d = smooth(P), id = svg.id + '-sg', L = P[P.length - 1];
+  svg.innerHTML = `<defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1" style="--c:var(${color})"><stop offset="0" class="st0"/><stop offset="1" class="st1"/></linearGradient></defs>`
+    + `<path d="${d}L${L[0].toFixed(1)},${H}L${P[0][0].toFixed(1)},${H}Z" fill="url(#${id})"/><path class="sp-ln" d="${d}" style="--c:var(${color})"/>`
+    + `<circle class="sp-dot" cx="${L[0].toFixed(1)}" cy="${L[1].toFixed(1)}" r="3.2" style="--c:var(${color})"/>`;
+  svg._h = null;
+}
+
+/* =================================================================== ring gauges */
+function ring(el, o){
+  if (!el._r){
+    const T = o.hero ? 60 : 36, R1 = 52, R2 = o.hero ? 56.5 : 56;
+    let ticks = '';
+    for (let i = 0; i < T; i++){
+      const a = (135 + 270 * i / (T - 1)) * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+      ticks += `<line class="r-tick" x1="${(60 + R1 * c).toFixed(2)}" y1="${(60 + R1 * s).toFixed(2)}" x2="${(60 + R2 * c).toFixed(2)}" y2="${(60 + R2 * s).toFixed(2)}"/>`;
+    }
+    el.classList.add('ring'); if (o.hero) el.classList.add('hero-ring');
+    el.innerHTML = `<svg viewBox="0 0 120 120" aria-hidden="true">${o.hero ? '<circle class="orb o1" cx="60" cy="60" r="59.5"/><circle class="orb o2" cx="60" cy="60" r="37"/><circle class="core-glow" cx="60" cy="60" r="35"/>' : ''}
+      <circle class="r-track" cx="60" cy="60" r="45" pathLength="100" transform="rotate(135 60 60)"/>
+      <circle class="r-val" cx="60" cy="60" r="45" pathLength="100" transform="rotate(135 60 60)"/>
+      <g>${ticks}</g></svg><div class="r-c"><div class="r-v"></div><div class="r-l"></div></div>`;
+    el._r = { val: el.querySelector('.r-val'), ticks: [...el.querySelectorAll('.r-tick')], v: el.querySelector('.r-v'), l: el.querySelector('.r-l') };
+    el.setAttribute('role', 'img');
+  }
+  const r = el._r, f = clamp((o.value || 0) / (o.max || 100));
+  el.style.setProperty('--c', `var(${o.color || '--s1'})`);
+  r.val.style.strokeDasharray = `${(75 * f).toFixed(2)} 100`;
+  const lit = Math.round(f * r.ticks.length);
+  r.ticks.forEach((t, i) => t.classList.toggle('on', i < lit));
+  setHTML(r.v, o.display); r.l.textContent = o.label || '';
+  el.setAttribute('aria-label', `${o.label || ''}: ${o.text ?? String(o.display || '').replace(/<[^>]+>/g, '')}`);
+}
+
+/* =================================================================== speedometer */
+const STOPS = [0, 5, 10, 25, 50, 100, 250, 500, 1000];
+function speedFrac(v){
+  if (!(v > 0)) return 0;
+  for (let i = 1; i < STOPS.length; i++) if (v <= STOPS[i]) return (i - 1 + (v - STOPS[i - 1]) / (STOPS[i] - STOPS[i - 1])) / (STOPS.length - 1);
+  return 1;
+}
+const speedo = {
+  init(){
+    const cx = 120, cy = 112;
+    let lbl = '', ticks = '';
+    STOPS.forEach((s, i) => { const a = (150 + 240 * i / (STOPS.length - 1)) * Math.PI / 180; lbl += `<text class="sp-t" x="${(cx + 70 * Math.cos(a)).toFixed(1)}" y="${(cy + 70 * Math.sin(a) + 3).toFixed(1)}">${s}</text>`; });
+    for (let i = 0; i <= 48; i++){
+      const a = (150 + 240 * i / 48) * Math.PI / 180, big = i % 6 === 0, r1 = big ? 80 : 84;
+      ticks += `<line class="sp-tk${big ? ' big' : ''}" x1="${(cx + r1 * Math.cos(a)).toFixed(1)}" y1="${(cy + r1 * Math.sin(a)).toFixed(1)}" x2="${(cx + 88 * Math.cos(a)).toFixed(1)}" y2="${(cy + 88 * Math.sin(a)).toFixed(1)}"/>`;
+    }
+    $('speedo').innerHTML = `<svg viewBox="0 0 240 206" aria-hidden="true"><defs><linearGradient id="spGrad" x1="0" y1="1" x2="1" y2="0"><stop offset="0" class="sg0"/><stop offset="1" class="sg1"/></linearGradient></defs>
+      <circle class="sp-track" cx="${cx}" cy="${cy}" r="100" pathLength="100" transform="rotate(150 ${cx} ${cy})"/>
+      <circle class="sp-val" cx="${cx}" cy="${cy}" r="100" pathLength="100" transform="rotate(150 ${cx} ${cy})"/>
+      ${ticks}${lbl}<g class="sp-needle"><line x1="${cx}" y1="${cy}" x2="${cx}" y2="${cy - 62}"/><circle cx="${cx}" cy="${cy}" r="7"/></g></svg>
+      <div class="sp-read"><div class="sp-v" id="spV">0</div><div class="sp-u" id="spU">Mbps</div><div class="sp-p" id="spP">Ready</div></div>`;
+    this.val = $('speedo').querySelector('.sp-val'); this.needle = $('speedo').querySelector('.sp-needle');
+  },
+  set(mbps, phase, display, unit){
+    const f = speedFrac(mbps);
+    this.val.style.strokeDasharray = `${(66.667 * f).toFixed(2)} 100`;
+    this.needle.style.transform = `rotate(${(-120 + 240 * f).toFixed(2)}deg)`;
+    $('spV').textContent = display ?? (mbps >= 100 ? mbps.toFixed(0) : mbps.toFixed(1));
+    $('spU').textContent = unit || 'Mbps';
+    if (phase) $('spP').textContent = phase;
+    $('speedo').setAttribute('aria-label', `${phase || ''} ${$('spV').textContent} ${$('spU').textContent}`);
+  }
+};
+
+/* =================================================================== radar */
+const RADAR_T = 4000, radarBlips = new Map();
+function renderRadar(list){
+  const box = $('radar');
+  // spread devices evenly around the dial (stable order by MAC hash), with a little jitter
+  const shown = list.filter(d => d.status === 'Online' || d.blocked).sort((a, b) => hashStr(a.mac) - hashStr(b.mac)), seen = new Set();
+  shown.forEach((d, idx) => {
+    seen.add(d.mac);
+    const h = hashStr(d.mac), ang = (idx / Math.max(1, shown.length) * 360 + 25 + h % 30) % 360;
+    const band = d.conn === 'WIFI' ? bandOf(d.port) : 'wired';
+    const r = (band === '5 GHz' ? .40 : band === '2.4 GHz' ? .66 : .86) + (((h >>> 9) % 100) / 100 - .5) * .1;
+    const rad = ang * Math.PI / 180;
+    let b = radarBlips.get(d.mac);
+    if (!b){
+      b = document.createElement('button'); b.type = 'button';
+      b.innerHTML = '<i></i><span class="lbl"></span>';
+      b.addEventListener('click', () => jumpToDevice(d.mac));
+      box.appendChild(b); radarBlips.set(d.mac, b);
+    }
+    b.dataset.ang = ang;
+    b.style.left = (50 + Math.sin(rad) * r * 50).toFixed(2) + '%';
+    b.style.top = (50 - Math.cos(rad) * r * 50).toFixed(2) + '%';
+    b.className = 'blip' + (d.own ? ' you' : d.blocked ? ' blocked' : d.isNew ? ' new' : '');
+    const name = devName(d);
+    b.querySelector('.lbl').textContent = name;
+    b.setAttribute('aria-label', `${name}${d.ip ? ', ' + d.ip : ''}, ${d.blocked ? 'blocked' : band}. Show in the device list.`);
+  });
+  for (const [mac, b] of radarBlips) if (!seen.has(mac)){ b.remove(); radarBlips.delete(mac); }
+  syncRadar();
+}
+// keep every blip's flash in step with the sweep passing over it
+function syncRadar(){
+  if (!fxOn()) return;
+  requestAnimationFrame(() => {
+    const now = performance.now(), sw = $('sweep');
+    (sw.getAnimations ? sw.getAnimations() : []).forEach(a => { a.currentTime = now % RADAR_T; });
+    for (const b of radarBlips.values()){
+      const dot = b.querySelector('i'), ang = +b.dataset.ang;
+      (dot.getAnimations ? dot.getAnimations() : []).forEach(a => { a.currentTime = (((now - ang / 360 * RADAR_T) % RADAR_T) + RADAR_T) % RADAR_T; });
+    }
+  });
+}
+
+/* =================================================================== background particles */
+const fx = (() => {
+  const c = $('fx'), g = c.getContext('2d');
+  let W = 0, H = 0, P = [], last = 0, running = false, rgb = '61,217,245', alpha = 1;
+  const m = { x: -9999, y: -9999 };
+  function resize(){
+    const dpr = Math.min(2, devicePixelRatio || 1);
+    W = innerWidth; H = innerHeight; c.width = W * dpr; c.height = H * dpr; c.style.width = W + 'px'; c.style.height = H + 'px';
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const n = Math.round(clamp(W * H / 22000, 20, 72));
+    while (P.length < n) P.push({ x: Math.random() * W, y: Math.random() * H, vx: (Math.random() - .5) * .24, vy: (Math.random() - .5) * .24, r: Math.random() * 1.3 + .5 });
+    P.length = n;
+  }
+  function colors(){ const light = document.documentElement.dataset.theme === 'light'; rgb = light ? '8,145,178' : '61,217,245'; alpha = light ? .6 : 1; }
+  function frame(ts){
+    if (ts - last < 33) return; last = ts;
+    g.clearRect(0, 0, W, H);
+    for (const p of P){
+      p.x += p.vx; p.y += p.vy;
+      if (p.x < -20) p.x = W + 20; else if (p.x > W + 20) p.x = -20;
+      if (p.y < -20) p.y = H + 20; else if (p.y > H + 20) p.y = -20;
+      const dx = m.x - p.x, dy = m.y - p.y; if (dx * dx + dy * dy < 22000){ p.x -= dx * .004; p.y -= dy * .004; }
+    }
+    g.lineWidth = 1;
+    for (let i = 0; i < P.length; i++){
+      const a = P[i];
+      for (let j = i + 1; j < P.length; j++){
+        const b = P[j], dx = a.x - b.x, dy = a.y - b.y, d2 = dx * dx + dy * dy;
+        if (d2 < 15000){ g.strokeStyle = `rgba(${rgb},${((1 - d2 / 15000) * .15 * alpha).toFixed(3)})`; g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke(); }
+      }
+      const dx = a.x - m.x, dy = a.y - m.y, d2 = dx * dx + dy * dy;
+      if (d2 < 30000){ g.strokeStyle = `rgba(${rgb},${((1 - d2 / 30000) * .32 * alpha).toFixed(3)})`; g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(m.x, m.y); g.stroke(); }
+      g.fillStyle = `rgba(${rgb},${(.5 * alpha).toFixed(2)})`; g.beginPath(); g.arc(a.x, a.y, a.r, 0, 6.2832); g.fill();
+    }
+  }
+  addEventListener('resize', () => { if (running) resize(); }, { passive: true });
+  addEventListener('pointermove', e => { m.x = e.clientX; m.y = e.clientY; }, { passive: true });
+  document.addEventListener('pointerleave', () => { m.x = m.y = -9999; });
+  return {
+    start(){ colors(); if (running) return; running = true; resize(); },
+    stop(){ running = false; g.clearRect(0, 0, W, H); },
+    frame(ts){ if (running) frame(ts); },
+  };
+})();
+
+// one animation loop: particles + smoothly scrolling live charts (paused when hidden or effects are off)
+let lastStream = 0;
+function loop(ts){
+  requestAnimationFrame(loop);
+  if (document.hidden || !fxOn()) return;
+  fx.frame(ts);
+  if (ts - lastStream > 66){
+    lastStream = ts;
+    for (const st of charts.values()) if (st.kind === 'line' && st.opts && st.opts.stream && st.svg.closest('.tab.on')) drawChart(st);
+  }
+}
+
+/* =================================================================== theme, effects, spotlight */
+function applyPrefs(){
+  const r = document.documentElement;
+  r.dataset.theme = prefs.theme; r.dataset.fx = fxOn() ? 'on' : 'off';
+  const light = prefs.theme === 'light';
+  $('themeBtn').innerHTML = ic(light ? 'moon' : 'sun');
+  $('themeBtn').setAttribute('aria-label', light ? 'Switch to dark theme' : 'Switch to light theme');
+  $('fxBtn').setAttribute('aria-pressed', String(fxOn()));
+  $('fxBtn').title = fxOn() ? 'Motion & effects: on' : 'Motion & effects: off';
+  if (fxOn()) fx.start(); else fx.stop();
+  try { localStorage.setItem('dashPrefs', JSON.stringify(prefs)); } catch {}
+  syncRadar();
+}
+function toggleTheme(){ prefs.theme = prefs.theme === 'dark' ? 'light' : 'dark'; applyPrefs(); }
+function toggleFx(){ prefs.fx = !prefs.fx; applyPrefs(); toast(prefs.fx ? 'Effects on' : 'Effects off', prefs.fx ? 'Animated background, live chart scrolling and radar sweep are on.' : 'Motion is off; data still updates.', 'info', 'sparkles'); }
+RM.addEventListener('change', applyPrefs);
+$('themeBtn').addEventListener('click', toggleTheme);
+$('fxBtn').addEventListener('click', toggleFx);
+document.addEventListener('pointermove', e => {
+  const card = e.target.closest && e.target.closest('.card'); if (!card) return;
+  const r = card.getBoundingClientRect();
+  card.style.setProperty('--mx', (e.clientX - r.left) + 'px'); card.style.setProperty('--my', (e.clientY - r.top) + 'px');
+}, { passive: true });
+document.addEventListener('click', async e => {
+  const c = e.target.closest('[data-copy]'); if (!c) return;
+  try { await navigator.clipboard.writeText(c.dataset.copy); toast('Copied', c.dataset.copy, 'good', 'copy'); }
+  catch { toast("Couldn't copy", 'The browser blocked the clipboard.', 'bad', 'alert'); }
+});
+
+/* =================================================================== tabs */
+function showTab(){
+  const t = (location.hash || '#overview').slice(1).split('=')[0];
+  const name = TABS.some(x => x.id === t) ? t : 'overview';
+  const changed = name !== activeTab; activeTab = name;
+  document.querySelectorAll('.tab').forEach(s => {
+    const on = s.id === 'tab-' + name;
+    s.classList.toggle('on', on);
+    if (on && changed){ s.classList.remove('enter'); void s.offsetWidth; s.classList.add('enter'); }
+  });
+  document.querySelectorAll('#tabs a').forEach(a => {
+    const on = a.dataset.tab === name; a.classList.toggle('on', on);
+    if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  });
+  const i = TABS.findIndex(x => x.id === name);
+  $('pageTitle').textContent = TABS[i].name;
+  $('crumb').textContent = `${String(i + 1).padStart(2, '0')} / ${String(TABS.length).padStart(2, '0')} · ${TABS[i].desc}`;
+  if (name === 'devices') try { localStorage.setItem('seenNewUntil', Date.now()); } catch {}
+  if (changed) window.scrollTo(0, 0);
+  renderAll();
+  if (name === 'devices') syncRadar();
+  if (name === 'fup' && changed) kickHouse();
+}
+addEventListener('hashchange', showTab);
+
+/* =================================================================== command palette & help */
+const pal = { items: [], shown: [], sel: 0, prev: null };
+function goTo(tab, then){ const was = activeTab; location.hash = '#' + tab; if (then) setTimeout(then, was === tab ? 0 : 160); }
+function focusField(id){ const el = $(id); el.scrollIntoView({ block: 'center', behavior: fxOn() ? 'smooth' : 'auto' }); el.focus({ preventScroll: true }); }
+function paletteItems(){
+  const items = TABS.map((t, i) => ({ group: 'Go to', label: t.name, sub: t.desc, icon: t.icon, hint: String(i + 1), run: () => goTo(t.id) }));
+  items.push(
+    { group: 'Actions', label: 'Run a speed test', icon: 'zap', run: () => goTo('internet', () => { if (!$('stGo').disabled) $('stGo').click(); }) },
+    { group: 'Actions', label: "Enter Safaricom's FUP figure", sub: 'Used so far this cycle', icon: 'home', run: () => goTo('fup', () => focusField('fupUsedIn')) },
+    { group: 'Actions', label: `Switch to ${prefs.theme === 'dark' ? 'light' : 'dark'} theme`, icon: prefs.theme === 'dark' ? 'sun' : 'moon', hint: 'T', run: toggleTheme },
+    { group: 'Actions', label: `${fxOn() ? 'Turn off' : 'Turn on'} motion & effects`, icon: 'sparkles', run: toggleFx },
+    { group: 'Actions', label: 'Change Wi-Fi name', icon: 'wifi', run: () => goTo('devices', () => focusField('nm1')) },
+    { group: 'Actions', label: 'Change Wi-Fi password', icon: 'key', run: () => goTo('devices', () => focusField('pw1')) },
+    { group: 'Actions', label: 'Add a block schedule', icon: 'clock', run: () => goTo('devices', () => focusField('schedDev')) },
+    { group: 'Actions', label: 'Keyboard shortcuts', icon: 'keyboard', hint: '?', run: openHelp },
+  );
+  for (const d of ((devState && devState.data && devState.data.devices) || [])) items.push({ group: 'Devices', label: devName(d), sub: [d.ip, d.mac, d.blocked ? 'blocked' : d.status].filter(Boolean).join(' · '), icon: devKind(d), run: () => jumpToDevice(d.mac) });
+  for (const a of ((apps && apps.now) || []).slice(0, 20)) items.push({ group: 'Apps online', label: a.name, sub: `${a.exe}.exe · ${a.conns} connection${a.conns === 1 ? '' : 's'}`, icon: 'apps', run: () => jumpToApp(a.name) });
+  for (const p of ((sys && sys.processes) || []).slice().sort((a, b) => b.cpu - a.cpu).slice(0, 8)) items.push({ group: 'Programs', label: p.name, sub: `CPU ${p.cpu.toFixed(1)}% · ${fmtBytes(p.mem)}`, icon: 'cpu', run: () => goTo('laptop') });
+  return items;
+}
+function openPalette(){
+  pal.prev = document.activeElement;
+  $('palette').hidden = false; $('palIn').value = '';
+  pal.items = paletteItems(); filterPalette(); $('palIn').focus();
+}
+function closePalette(){ $('palette').hidden = true; if (pal.prev && pal.prev.focus) pal.prev.focus(); }
+function filterPalette(){
+  const q = $('palIn').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  // a match in the item's name ranks above a match only in its description; groups follow their best item
+  const scored = pal.items.map((it, i) => {
+    const name = it.label.toLowerCase(), rest = `${it.sub || ''} ${it.group}`.toLowerCase();
+    let s = 0;
+    for (const w of q){ if (name.startsWith(w)) s += 3; else if (name.includes(w)) s += 2; else if (rest.includes(w)) s += 1; else return null; }
+    return { it, i, s };
+  }).filter(Boolean);
+  const best = {};
+  for (const x of scored) best[x.it.group] = Math.max(best[x.it.group] ?? 0, x.s);
+  const order = [...new Set(pal.items.map(it => it.group))];
+  scored.sort((a, b) => (best[b.it.group] - best[a.it.group]) || (order.indexOf(a.it.group) - order.indexOf(b.it.group)) || (b.s - a.s) || (a.i - b.i));
+  pal.shown = scored.slice(0, 60).map(x => x.it);
+  pal.sel = 0; renderPalette();
+}
+function renderPalette(){
+  let html = '', grp = '';
+  pal.shown.forEach((it, i) => {
+    if (it.group !== grp){ grp = it.group; html += `<div class="pal-g" role="presentation">${esc(grp)}</div>`; }
+    html += `<div class="pal-o" role="option" id="po${i}" data-i="${i}" aria-selected="${i === pal.sel}">${ic(it.icon || 'chevron')}<span><span class="pl">${esc(it.label)}</span>${it.sub ? `<span class="ps">${esc(it.sub)}</span>` : ''}</span>${it.hint ? `<kbd class="kbd">${esc(it.hint)}</kbd>` : ''}</div>`;
+  });
+  $('palList').innerHTML = html || '<div class="pal-empty">Nothing matches. Try a device name, an app or "speed".</div>';
+  $('palIn').setAttribute('aria-activedescendant', pal.shown.length ? 'po' + pal.sel : '');
+  const el = $('po' + pal.sel); if (el) el.scrollIntoView({ block: 'nearest' });
+}
+function markPal(){ document.querySelectorAll('#palList .pal-o').forEach(x => x.setAttribute('aria-selected', String(+x.dataset.i === pal.sel))); $('palIn').setAttribute('aria-activedescendant', 'po' + pal.sel); const el = $('po' + pal.sel); if (el) el.scrollIntoView({ block: 'nearest' }); }
+function runPal(i){ const it = pal.shown[i]; if (!it) return; closePalette(); setTimeout(() => it.run(), 10); }
+$('palIn').addEventListener('input', filterPalette);
+$('palIn').addEventListener('keydown', e => {
+  if (e.key === 'ArrowDown'){ e.preventDefault(); pal.sel = Math.min(pal.shown.length - 1, pal.sel + 1); markPal(); }
+  else if (e.key === 'ArrowUp'){ e.preventDefault(); pal.sel = Math.max(0, pal.sel - 1); markPal(); }
+  else if (e.key === 'Enter'){ e.preventDefault(); runPal(pal.sel); }
+  else if (e.key === 'Escape'){ e.preventDefault(); closePalette(); }
+  else if (e.key === 'Tab') e.preventDefault();
+});
+$('palList').addEventListener('click', e => { const o = e.target.closest('.pal-o'); if (o) runPal(+o.dataset.i); });
+$('palList').addEventListener('pointermove', e => { const o = e.target.closest('.pal-o'); if (o && +o.dataset.i !== pal.sel){ pal.sel = +o.dataset.i; markPal(); } });
+$('palette').addEventListener('mousedown', e => { if (e.target === $('palette')) closePalette(); });
+$('palBtn').addEventListener('click', openPalette);
+let helpPrev = null;
+function openHelp(){ helpPrev = document.activeElement; $('help').hidden = false; $('helpX').focus(); }
+function closeHelp(){ $('help').hidden = true; if (helpPrev && helpPrev.focus) helpPrev.focus(); }
+$('helpBtn').addEventListener('click', openHelp);
+$('helpX').addEventListener('click', closeHelp);
+$('help').addEventListener('mousedown', e => { if (e.target === $('help')) closeHelp(); });
+$('help').addEventListener('keydown', e => { if (e.key === 'Escape' || e.key === 'Tab'){ e.preventDefault(); if (e.key === 'Escape') closeHelp(); } });
+addEventListener('keydown', e => {
+  if ((e.key === 'k' || e.key === 'K') && (e.ctrlKey || e.metaKey)){ e.preventDefault(); if ($('palette').hidden) openPalette(); else closePalette(); return; }
+  if (!$('palette').hidden || !$('help').hidden) return;
+  const tg = e.target, typing = tg && (tg.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(tg.tagName));
+  if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === '/'){ e.preventDefault(); openPalette(); }
+  else if (/^[1-7]$/.test(e.key)) location.hash = '#' + TABS[+e.key - 1].id;
+  else if (e.key === 't' || e.key === 'T') toggleTheme();
+  else if (e.key === '?') openHelp();
+});
+
+/* =================================================================== overview */
+function renderStatus(){
+  const s = current; if (!s) return;
+  const q = quality(s.rssi), connected = s.state === 'connected';
+  ring($('sigRing'), { hero: true, value: connected ? s.signal : 0, max: 100, color: connected ? q.c : '--bad', label: 'Signal',
+    display: connected && s.signal != null ? `${s.signal}<small>%</small>` : '—', text: connected ? `${s.signal}%, ${q.label}` : 'not connected' });
+  $('ssid').textContent = connected ? (s.ssid || '(hidden network)') : 'Not connected';
+  setHTML($('heroChips'), connected
+    ? [chip(`${q.label} signal`, q.cls + ' dot'), s.band && chip(s.band, '', 'wifi'), s.channel && chip(`Channel ${s.channel}`), s.radio && chip(s.radio), s.auth && chip(s.auth, '', 'lock')].filter(Boolean).join('')
+    : chip(s.state ? `Wi-Fi ${s.state}` : 'Wi-Fi off', 'bad dot'));
+  setHTML($('hLinkDown'), num(s.rxRate) ? `${s.rxRate}<small>Mbps</small>` : '—');
+  setHTML($('hLinkUp'), num(s.txRate) ? `${s.txRate}<small>Mbps</small>` : '—');
+  setHTML($('hGw'), num(s.pingGateway) ? `${s.pingGateway}<small>ms</small>` : '—');
+  tween($('kRssi'), s.rssi, v => v == null ? '—' : `${Math.round(v)}<span class="unit">dBm</span>`);
+  setChip($('kRssiChip'), q.label, q.cls);
+  $('kRssiSub').textContent = connected ? `${s.signal}% strength · closer to 0 dBm is better` : 'Not connected';
+  const pq = pingQ(s.pingNet);
+  tween($('kPing'), s.pingNet, v => v == null ? 'timeout' : `${Math.round(v)}<span class="unit">ms</span>`);
+  setChip($('kPingChip'), pq.label, pq.cls);
+  $('kPingSub').textContent = pq.text + (s.pingGateway != null ? ` · router ${s.pingGateway} ms` : '');
+  const h = hist[hist.length - 1] || {};
+  const peak = key => Math.max(0, ...hist.map(p => p[key] || 0));
+  tween($('kDown'), h.down, fmtRate); tween($('kUp'), h.up, fmtRate);
+  $('kDownSub').textContent = `5-min peak ${rateTxt(peak('down'))} · link ${s.rxRate ?? '—'} Mbps`;
+  $('kUpSub').textContent = `5-min peak ${rateTxt(peak('up'))} · link ${s.txRate ?? '—'} Mbps`;
+  const rows = [['IP address', s.ip, 1], ['Router', s.gateway, 1], ['DNS', (s.dns || []).join(', ')], ['Security', [s.auth, s.cipher].filter(Boolean).join(' / ')],
+    ['Access point', s.bssid, 1], ['Adapter', s.adapter], ['MAC', s.mac, 1]];
+  setHTML($('details'), rows.map(([k, v, cp]) => `<dt>${k}</dt><dd>${v ? (cp ? `<button class="cp mono" type="button" data-copy="${esc(v)}" title="Copy ${k}">${esc(v)}${ic('copy')}</button>` : esc(v)) : '—'}</dd>`).join(''));
+  $('chipNet').className = 'chip ' + (connected ? q.cls : 'bad');
+  setHTML($('chipNet'), `${ic('wifi')}<span>${esc(connected ? (s.ssid || 'Hidden') : 'Offline')}</span>${connected && s.signal != null ? `<b>${s.signal}%</b>` : ''}`);
+  if (activeTab !== 'overview') return;
+  spark($('spRssi'), hist, p => p.rssi, '--s1', { min: -90, max: -30 });
+  spark($('spPing'), hist, p => p.pingNet, '--s1', { min: 0, fitMax: 40 });
+  spark($('spDown'), hist, p => num(p.down) ? p.down * 8 / 1e6 : null, '--s1', { min: 0, fitMax: .5 });
+  spark($('spUp'), hist, p => num(p.up) ? p.up * 8 / 1e6 : null, '--s2', { min: 0, fitMax: .5 });
+  lineChart($('chThru'), [
+    { label: 'Download', color: '--s1', get: p => num(p.down) ? p.down * 8 / 1e6 : null, fmt: mbpsTxt },
+    { label: 'Upload', color: '--s2', get: p => num(p.up) ? p.up * 8 / 1e6 : null, fmt: mbpsTxt },
+  ], { min: 0, fitMax: 1, fmt: axMbps, stream: true, aria: () => `Throughput, last 5 minutes. Now ${rateTxt(h.down)} down and ${rateTxt(h.up)} up.` });
+  lineChart($('chSignal'), [{ label: 'Signal', color: '--s1', get: p => p.rssi, fmt: v => `${Math.round(v)} dBm` }],
+    { min: -90, max: -30, ticks: 3, fmt: v => String(Math.round(v)), stream: true, aria: () => `Signal strength, last 5 minutes. Now ${s.rssi ?? 'unknown'} dBm.` });
+  lineChart($('chPing'), [
+    { label: 'Internet', color: '--s1', get: p => p.pingNet, fmt: v => `${Math.round(v)} ms` },
+    { label: 'Router', color: '--s2', get: p => p.pingGw, fmt: v => `${Math.round(v)} ms` },
+  ], { min: 0, fitMax: 40, fmt: v => String(Math.round(v)), stream: true, area: false, aria: () => `Latency, last 5 minutes. Internet ${s.pingNet ?? 'no reply'} ms, router ${s.pingGateway ?? 'no reply'} ms.` });
+}
+function channelChart(svg, channels, mine){
+  const counts = {};
+  for (const n of networks) for (const b of (n.bssids || [])) if (channels.includes(b.channel)) counts[b.channel] = (counts[b.channel] || 0) + 1;
+  const every = (svg.clientWidth || 300) / channels.length < 17 ? 2 : 1;
+  barChart(svg, channels.map((ch, i) => ({ label: String(ch), values: [counts[ch] || 0], hl: ch === mine, title: `Channel ${ch}${ch === mine ? ' (yours)' : ''}` })),
+    { colors: ['--s1'], hlColor: '--s2', names: ['networks'], fmt: v => String(Math.round(v)), minMax: 1, axis: false, valueLabels: true, every,
+      aria: () => `Networks per channel: ${channels.filter(c => counts[c]).map(c => `channel ${c}: ${counts[c]}`).join(', ') || 'none seen'}.` });
+  return counts;
+}
+function renderNetworks(){
+  const rows = networks.filter(Boolean).flatMap(n => (n.bssids || []).map(b => ({ ...b, ssid: n.ssid || '(hidden)', auth: n.auth }))).sort((a, b) => (b.signal || 0) - (a.signal || 0));
+  const meB = current && current.bssid;
+  $('netCount').textContent = rows.length ? `${new Set(rows.map(r => r.ssid)).size} networks · ${rows.length} access points` : '';
+  setHTML($('netBody'), rows.length ? rows.map(r => {
+    const me = meB && r.bssid === meB, open = /open/i.test(r.auth || '');
+    const sc = r.signal >= 60 ? 'good' : r.signal >= 35 ? 'warn' : 'bad';
+    return `<tr class="${me ? 'me' : ''}"><td><div class="nm"><b>${esc(r.ssid)}</b>${me ? chip('You', 'acc mini') : ''}</div></td>
+      <td class="num"><span class="sig ${sc}">${sigBars(r.signal)}</span>${r.signal ?? '—'}%</td>
+      <td class="num">${esc(r.band || '—')}</td><td class="num">${r.channel ?? '—'}</td>
+      <td>${chip(r.auth || '—', (open ? 'bad ' : '') + 'mini', open ? 'alert' : 'lock')}</td><td class="num">${r.stations ?? '—'}</td></tr>`;
+  }).join('') : '<tr><td colspan="6" class="empty">No networks visible</td></tr>');
+  if (activeTab !== 'overview') return;
+  const mine = current ? parseInt(current.channel) : null;
+  const c24 = channelChart($('ch24'), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13], mine);
+  const fivePresent = [...new Set(networks.filter(Boolean).flatMap(n => n.bssids || []).filter(b => b.channel > 14).map(b => b.channel))];
+  const base5 = [36, 40, 44, 48, 52, 56, 60, 64, 100, 104, 108, 112, 116, 120, 124, 128, 132, 136, 140, 149, 153, 157, 161, 165];
+  channelChart($('ch5'), [...new Set([...base5, ...fivePresent, ...(mine > 14 ? [mine] : [])])].sort((a, b) => a - b), mine);
+  if (mine && mine <= 14){
+    const best = [1, 6, 11].sort((a, b) => (c24[a] || 0) - (c24[b] || 0))[0];
+    $('chanTip').textContent = best !== mine ? `Tip: channel ${best} looks quieter than your channel ${mine}.` : `Your channel ${mine} is among the quietest.`;
+  } else if (mine) $('chanTip').textContent = `You're on 5 GHz channel ${mine}: faster and usually less crowded than 2.4 GHz.`;
+}
+
+/* =================================================================== devices */
+function devName(d){ return d.own ? 'This laptop' : (d.nickname || d.name || 'Unknown device'); }
+function devKind(d){
+  const s = `${d.nickname || ''} ${d.name || ''} ${d.hostname || ''}`.toLowerCase();
+  if (d.own) return 'laptop';
+  if (/ipad|tablet|\btab\b|galaxy-?tab/.test(s)) return 'tablet';
+  if (/iphone|android|galaxy|pixel|redmi|xiaomi|tecno|infinix|oppo|vivo|phone|nokia|itel|oneplus|realme|honor|moto|huawei|poco/.test(s)) return 'phone';
+  if (/\btv\b|roku|chromecast|fire ?stick|bravia|tizen|webos|smart-?tv/.test(s)) return 'tv';
+  if (/ps[345]|playstation|xbox|nintendo|switch/.test(s)) return 'gamepad';
+  if (/laptop|desktop|\bpc\b|-pc|macbook|imac|thinkpad|dell|hp-|lenovo|asus|acer|windows|win-|ideapad|surface/.test(s)) return 'laptop';
+  return 'chip';
+}
+const KIND_COLOR = { phone: '--s1', tablet: '--s1', laptop: '--s3', tv: '--s2', gamepad: '--s4', chip: '--muted' };
+function fmtOnline(t){ const m = /^(\d+):(\d+)$/.exec(t || ''); if (!m) return t || '—'; return +m[1] ? `${+m[1]}h ${+m[2]}m` : `${+m[2]}m`; }
+function bandOf(port){ const n = (/(\d+)$/.exec(port || '') || [])[1]; return n ? (+n >= 5 ? '5 GHz' : '2.4 GHz') : '—'; }
+function schedText(r){ return [r.days.length === 7 ? 'Every day' : r.days.map(i => DAYS[i]).join(', '), `${r.from} – ${r.to}`]; }
+function jumpToDevice(mac){
+  goTo('devices', () => {
+    const tr = document.querySelector(`#devBody tr[data-mac="${CSS.escape(mac)}"]`); if (!tr) return;
+    tr.scrollIntoView({ block: 'center', behavior: fxOn() ? 'smooth' : 'auto' });
+    tr.classList.remove('flash'); void tr.offsetWidth; tr.classList.add('flash');
+  });
+}
+function renderDevices(){
+  const st = devState; if (!st) return;
+  if (!st.configured){ setHTML($('devBody'), '<tr><td colspan="6" class="empty">Add your router login to router.json to see devices.</td></tr>'); return; }
+  $('devErr').textContent = st.error ? 'Router: ' + st.error : '';
+  const list = ((st.data && st.data.devices) || []).slice();
+  const rank = d => d.own ? 0 : d.blocked ? 2 : d.status === 'Online' ? 1 : 3;
+  list.sort((a, b) => rank(a) - rank(b) || (rank(a) === 3 ? (b.lastSeen || 0) - (a.lastSeen || 0) : devName(a).localeCompare(devName(b))));
+  const scheds = st.schedules || [];
+  const online = list.filter(x => x.status === 'Online' && !x.blocked).length, blocked = list.filter(x => x.blocked).length;
+  $('devSummary').textContent = st.data ? `Checked ${ago(st.data.updated)}` : '';
+  $('dsOnline').textContent = online; $('dsBlocked').textContent = blocked;
+  $('dsNew').textContent = list.filter(d => d.isNew).length; $('dsSched').textContent = scheds.filter(r => r.enabled !== false).length;
+  $('radarSub').textContent = `${online} online${blocked ? ` · ${blocked} blocked` : ''}`;
+  const live = list.filter(d => d.status === 'Online' && !d.blocked);
+  const mix = [['5 GHz', '--s1', live.filter(d => d.conn === 'WIFI' && bandOf(d.port) === '5 GHz').length],
+               ['2.4 GHz', '--s2', live.filter(d => d.conn === 'WIFI' && bandOf(d.port) === '2.4 GHz').length],
+               ['Wired / other', '--s4', live.filter(d => d.conn !== 'WIFI' || bandOf(d.port) === '—').length]];
+  setHTML($('bandBar'), mix.filter(m => m[2]).map(m => `<i style="--c:var(${m[1]});flex-grow:${m[2]}"></i>`).join(''));
+  $('bandBar').setAttribute('aria-label', 'Online devices: ' + mix.map(m => `${m[0]} ${m[2]}`).join(', '));
+  setHTML($('bandLegend'), mix.map(m => `<span class="k sq" style="--c:var(${m[1]})"><i></i>${m[0]} · <b>${m[2]}</b></span>`).join(''));
+  let seenUntil = 0; try { seenUntil = +localStorage.getItem('seenNewUntil') || 0; } catch {}
+  const unseen = list.filter(d => d.isNew && d.firstSeen > seenUntil).length;
+  $('newBadge').hidden = !unseen; $('newBadge').textContent = unseen;
+  if (activeTab === 'devices') renderRadar(list);
+
+  setHTML($('devBody'), list.map(d => {
+    const name = devName(d), off = d.status !== 'Online' && !d.blocked, kind = devKind(d);
+    const pills = (d.own ? chip('You', 'acc mini') : '') + (d.isNew ? chip('New', 'good dot mini') : '') + (d.blocked ? chip('Blocked', 'bad mini', 'ban') : '') + (off ? chip('Offline', 'mini') : '');
+    const realName = d.nickname && d.name && d.nickname !== d.name ? `<div class="sub">${esc(d.name)}</div>` : '';
+    const sch = scheds.filter(r => r.mac === d.mac).map(r => `<div class="sub">${ic('clock')}${esc(schedText(r).join(', '))}</div>`).join('');
+    const btns = [];
+    if (!d.own) btns.push(`<button class="btn sm icon" type="button" title="Rename" aria-label="Rename ${esc(name)}" data-act="rename" data-mac="${esc(d.mac)}">${ic('edit')}</button>`);
+    if (!d.own) btns.push(`<button class="btn sm icon" type="button" title="Block schedule" aria-label="Schedule blocks for ${esc(name)}" data-act="schedule" data-mac="${esc(d.mac)}">${ic('clock')}</button>`);
+    if (!d.own && d.blocked) btns.push(`<button class="btn sm good" type="button" data-act="unblock" data-mac="${esc(d.mac)}">${ic('unlock')}Unblock</button>`);
+    else if (!d.own && !off) btns.push(`<button class="btn sm danger" type="button" data-act="block" data-mac="${esc(d.mac)}">${ic('ban')}Block</button>`);
+    if (off) btns.push(`<button class="btn sm" type="button" data-act="forget" data-mac="${esc(d.mac)}">${ic('trash')}Forget</button>`);
+    return `<tr data-mac="${esc(d.mac)}" class="${d.own ? 'me' : ''}${off || d.blocked ? ' dim' : ''}">
+      <td><div class="dev"><span class="ava" style="--k:var(${KIND_COLOR[kind]})">${ic(kind)}</span><div><div class="nm"><b>${esc(name)}</b>${pills}</div>${realName}${sch}</div></div></td>
+      <td>${d.ip ? `<button class="cp mono" type="button" data-copy="${esc(d.ip)}">${esc(d.ip)}${ic('copy')}</button>` : '—'}</td>
+      <td><button class="cp mono" type="button" data-copy="${esc(d.mac)}">${esc(d.mac)}${ic('copy')}</button></td>
+      <td class="num">${d.conn === 'WIFI' ? bandOf(d.port) : esc(d.conn || '—')}</td>
+      <td class="num">${d.status === 'Online' && !d.blocked ? fmtOnline(d.online) : off ? 'seen ' + ago(d.lastSeen) : '—'}</td>
+      <td><div class="actions">${btns.join('')}</div></td></tr>`;
+  }).join('') || '<tr><td colspan="6" class="empty">No devices found</td></tr>');
+
+  const byMac = Object.fromEntries(list.map(d => [d.mac, d]));
+  setHTML($('schedBody'), scheds.length ? scheds.map(r => {
+    const [d, t] = schedText(r);
+    return `<tr><td><b>${esc(byMac[r.mac] ? devName(byMac[r.mac]) : r.mac)}</b></td><td>${esc(d)}</td><td class="num">${esc(t)}</td>
+      <td><div class="actions"><button class="btn sm" type="button" data-del="${esc(r.id)}">${ic('trash')}Remove</button></div></td></tr>`;
+  }).join('') : '<tr><td colspan="4" class="empty">No schedules yet.</td></tr>');
+  const sel = $('schedDev'), keep = sel.value;
+  const opts = list.filter(d => !d.own).map(d => `<option value="${esc(d.mac)}">${esc(devName(d))}</option>`).join('');
+  if (sel._h !== opts){ sel._h = opts; sel.innerHTML = opts; if (keep && [...sel.options].some(o => o.value === keep)) sel.value = keep; }
+
+  const nets = st.wifi || [];
+  for (const [id, extra] of [['pwNets', ''], ['nmNets', 'ssid']]){
+    const box = $(id), sig = JSON.stringify(nets);
+    if (box.dataset.sig === sig) continue;
+    box.dataset.sig = sig;
+    box.innerHTML = nets.length ? nets.map(n => `<label class="check"><input type="checkbox" value="${esc(n.domain)}"${extra ? ` data-ssid="${esc(n.ssid)}"` : ''} checked> ${esc(n.ssid)} <span class="sub">${esc(n.band)}</span></label>`).join('') : '<span class="sub">Loading networks…</span>';
+  }
+  if (!$('nm1').value && nets.length) $('nm1').placeholder = nets[0].ssid;
+}
+const EVT = { newdevice: ['new', 'good'], outage: ['wifi', 'warn'], schedule: ['clock', 'acc'], wifi: ['key', 'acc'], fup: ['home', 'warn'] };
+function renderFeed(){
+  if (!events.length) return;
+  setHTML($('feed'), events.slice().reverse().slice(0, 50).map(e => {
+    const [icn, cls] = EVT[e.type] || ['info', 'acc'];
+    return `<li><span class="ib ${cls}">${ic(icn)}</span><div><b>${esc(e.title)}</b><div class="sub">${esc(e.text)}</div><div class="when">${ago(e.time)}</div></div></li>`;
+  }).join(''));
+}
+$('devBody').addEventListener('click', async ev => {
+  const b = ev.target.closest('button[data-act]'); if (!b || busy) return;
+  const { act, mac } = b.dataset;
+  const d = ((devState && devState.data && devState.data.devices) || []).find(x => x.mac === mac); if (!d) return;
+  const name = devName(d);
+  if (act === 'schedule'){ $('schedDev').value = mac; focusField('schedDev'); return; }
+  let payload = { mac }, okMsg;
+  if (act === 'rename'){
+    const n = prompt(`Nickname for ${d.name || mac} (leave empty to clear):`, d.nickname || '');
+    if (n === null) return; payload.nickname = n; okMsg = 'Saved.';
+  } else if (act === 'block'){
+    if (!confirm(`Block "${name}" (${mac}) from your Wi-Fi?\n\nIt will be disconnected and can't reconnect until you unblock it.`)) return; okMsg = `Blocked ${name}.`;
+  } else if (act === 'unblock'){
+    if (!confirm(`Unblock "${name}"?`)) return; okMsg = `Unblocked ${name}.`;
+  } else if (act === 'forget'){
+    if (!confirm(`Remove "${name}" from the list? It will show up again (as new) if it reconnects.`)) return; okMsg = 'Removed.';
+  }
+  busy = true; document.querySelectorAll('#devBody button[data-act]').forEach(x => x.disabled = true); b.classList.add('busy');
+  try { const r = await cmd(act, payload); flash('devOk', 'devErr', r.message || okMsg); }
+  catch (e) { flash('devOk', 'devErr', '', e); }
+  finally { busy = false; $('devBody')._h = null; await pollDevices(true); }
+});
+$('schedBody').addEventListener('click', async ev => {
+  const b = ev.target.closest('button[data-del]'); if (!b) return;
+  if (!confirm('Remove this schedule? If it is blocking the device right now, the device is unblocked.')) return;
+  b.disabled = true;
+  try { await cmd('deleteSchedule', { id: b.dataset.del }); flash('schedOk', 'schedErr', 'Schedule removed.'); }
+  catch (e) { flash('schedOk', 'schedErr', '', e); }
+  $('schedBody')._h = null; await pollDevices(true);
+});
+$('schedDays').innerHTML = [1, 2, 3, 4, 5, 6, 0].map(i => `<label><input type="checkbox" value="${i}" checked><span>${DAYS[i].slice(0, 2)}</span></label>`).join('');
+$('schedAdd').addEventListener('click', async () => {
+  const days = [...$('schedDays').querySelectorAll('input:checked')].map(x => +x.value);
+  const mac = $('schedDev').value; if (!mac) return;
+  $('schedAdd').disabled = true;
+  try { await cmd('addSchedule', { mac, days, from: $('schedFrom').value, to: $('schedTo').value }); flash('schedOk', 'schedErr', 'Schedule added.'); }
+  catch (e) { flash('schedOk', 'schedErr', '', e); }
+  finally { $('schedAdd').disabled = false; await pollDevices(true); }
+});
+$('nmGo').addEventListener('click', async () => {
+  const boxes = [...$('nmNets').querySelectorAll('input:checked')];
+  const domains = boxes.map(x => x.value), name = $('nm1').value;
+  if (!domains.length) return flash('nmOk', 'nmErr', '', 'Pick at least one network.');
+  if (!/^[\x20-\x7E]{1,32}$/.test(name) || name !== name.trim()) return flash('nmOk', 'nmErr', '', 'Use 1 to 32 normal keyboard characters, with no space at the start or end.');
+  const olds = boxes.map(x => x.parentElement.textContent.trim().replace(/\s+/g, ' ')).join(' and ');
+  if (!confirm(`Rename ${olds} to "${name}"?\n\nEVERY device will be disconnected and must choose "${name}" in its Wi-Fi list and enter the password again.`)) return;
+  $('nmGo').disabled = true; $('nmGo').classList.add('busy'); $('nmGo').textContent = 'Renaming… (up to a minute)';
+  try { const r = await cmd('setName', { domains, name }); $('nm1').value = ''; flash('nmOk', 'nmErr', `Renamed to ${name}. ` + (r.message || '')); }
+  catch (e) { flash('nmOk', 'nmErr', '', e); }
+  finally { $('nmGo').disabled = false; $('nmGo').classList.remove('busy'); $('nmGo').textContent = 'Change name'; await pollDevices(true); }
+});
+$('pwShow').addEventListener('click', () => {
+  const show = $('pw1').type === 'password';
+  $('pw1').type = $('pw2').type = show ? 'text' : 'password';
+  $('pwShow').setAttribute('aria-pressed', String(show)); $('pwShow').setAttribute('aria-label', show ? 'Hide passwords' : 'Show passwords');
+});
+$('pwGo').addEventListener('click', async () => {
+  const domains = [...$('pwNets').querySelectorAll('input:checked')].map(x => x.value);
+  const p1 = $('pw1').value, p2 = $('pw2').value;
+  if (!domains.length) return flash('pwOk', 'pwErr', '', 'Pick at least one network.');
+  if (p1.length < 8 || p1.length > 63) return flash('pwOk', 'pwErr', '', 'The password must be 8 to 63 characters.');
+  if (p1 !== p2) return flash('pwOk', 'pwErr', '', "The two passwords don't match.");
+  const names = [...$('pwNets').querySelectorAll('input:checked')].map(x => x.parentElement.textContent.trim().replace(/\s+/g, ' ')).join(' and ');
+  if (!confirm(`Change the password for ${names}?\n\nEVERY device will be disconnected and must reconnect with the new password. Write it down first!`)) return;
+  $('pwGo').disabled = true; $('pwGo').classList.add('busy'); $('pwGo').textContent = 'Changing… (up to a minute)';
+  try { const r = await cmd('setPassword', { domains, password: p1 }); $('pw1').value = $('pw2').value = ''; flash('pwOk', 'pwErr', 'Password changed. ' + (r.message || '')); }
+  catch (e) { flash('pwOk', 'pwErr', '', e); }
+  finally { $('pwGo').disabled = false; $('pwGo').classList.remove('busy'); $('pwGo').textContent = 'Change password'; }
+});
+
+/* =================================================================== internet */
+function outageStats(list, hours){
+  const since = Date.now() - hours * 3600e3, xs = list.filter(o => o.end > since);
+  return { n: xs.length, sec: xs.reduce((a, o) => a + (o.end - Math.max(o.start, since)) / 1000, 0) };
+}
+function renderInternet(){
+  const d = internet; if (!d) return;
+  const outs = d.outages || [];
+  [['o24', 24], ['o7', 168], ['o30', 720]].forEach(([id, h]) => {
+    const s = outageStats(outs, h);
+    setHTML($(id), s.n + `<span class="unit">${s.n === 1 ? 'drop' : 'drops'}</span>`);
+    $(id + 's').textContent = s.n ? `${fmtDur(s.sec)} offline` : 'None recorded';
+  });
+  const days = [];
+  for (let i = 13; i >= 0; i--){
+    const d0 = new Date(); d0.setHours(0, 0, 0, 0); d0.setDate(d0.getDate() - i);
+    const a = d0.getTime(), b = a + 86400e3;
+    const sec = outs.reduce((s, o) => s + Math.max(0, (Math.min(o.end, b) - Math.max(o.start, a)) / 1000), 0);
+    days.push({ label: d0.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }), values: [sec / 60], title: d0.toDateString() });
+  }
+  if (activeTab === 'internet') barChart($('chOut'), days, { colors: ['--bad'], names: ['offline'], fmt: v => v <= 0 ? 'none' : fmtDur(v * 60), tick: v => v < 1 && v > 0 ? `${Math.round(v * 60)}s` : `${+v.toFixed(1)}m`, minMax: 3,
+    aria: () => `Minutes offline per day for the last 14 days. Total ${fmtDur(days.reduce((a, x) => a + x.values[0] * 60, 0))}.` });
+  setHTML($('outBody'), outs.slice(0, 20).map(o => `<tr><td>${when(o.start)}</td><td class="num">${fmtDur(o.durationSec)}</td><td>${chip(o.cause, /router OK/.test(o.cause) ? 'warn mini' : 'bad mini')}</td></tr>`).join('')
+    || '<tr><td colspan="3" class="empty">No outages recorded yet. Good news.</td></tr>');
+  const h = d.health || {}, w = h.wan || {}, ip = d.publicIp || {};
+  const wanRows = [
+    ['Status', w.status ? chip(w.status, w.status === 'Connected' ? 'good dot' : 'bad dot') : '—'],
+    ['Connected for', esc(w.uptimeSec ? fmtDur(w.uptimeSec) : '—')],
+    ['Public address', ip.ip ? `<button class="cp mono" type="button" data-copy="${esc(ip.ip)}">${esc(ip.ip)}${ic('copy')}</button>` : '—'],
+    ['Carrier address', `<span class="mono">${esc(w.ip || '—')}</span>`],
+    ['Speed-test server', esc(ip.colo ? `${ip.colo} (${ip.loc || ''})` : '—')],
+    ['Safaricom DNS', `<span class="mono">${esc((w.dns || '—').replace(/,/g, ', '))}</span>`],
+  ];
+  setHTML($('wanInfo'), wanRows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join(''));
+  $('hIp').textContent = ip.ip || '—';
+  setHTML($('chipIp'), `${ic('globe')}<span class="mono">${esc(ip.ip || '—')}</span>`);
+  const f = h.fibre || {};
+  if (f.rxDbm != null){
+    const lo = -30, hi = -5, pos = v => clamp((v - lo) / (hi - lo)) * 100;
+    const ok = f.rxDbm >= -27 && f.rxDbm <= -8;
+    const verdict = !ok ? 'Out of range: call Safaricom' : f.rxDbm >= -24 ? 'Healthy' : 'OK, but on the weak side';
+    setHTML($('fRx'), f.rxDbm.toFixed(1) + '<span class="unit">dBm</span>');
+    setHTML($('fMeter'), `<div class="fz" style="left:${pos(-27)}%;width:${pos(-8) - pos(-27)}%"></div><div class="fm" style="left:${pos(f.rxDbm)}%"></div>`);
+    setHTML($('fRxSub'), `${chip(verdict, ok ? 'good dot' : 'bad dot')} <span>normal range −27 to −8 dBm</span>`);
+  }
+  const rows = [
+    ['Fibre link', f.link ? chip(f.link === 'ok' ? 'OK' : f.link, f.link === 'ok' ? 'good dot' : 'bad dot') : '—'],
+    ['Fibre signal sent', esc(f.txDbm != null ? f.txDbm.toFixed(1) + ' dBm' : '—')],
+    ['Fibre module temp', esc(f.tempC != null ? f.tempC + ' °C' : '—')],
+    ['Router CPU / memory', h.cpu != null ? `<div class="cell-bar" style="min-width:0">${meter(h.cpu, '--s1', 'thin')}<span>${h.cpu}% / ${h.mem}%</span></div>` : '—'],
+    ['Router on for', esc(h.uptimeSec ? fmtDur(h.uptimeSec) : '—')],
+    ['Router', esc(h.model ? `Huawei ${h.model} · ${h.firmware}` : '—')],
+  ];
+  setHTML($('routerInfo'), rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join(''));
+  $('netErr').textContent = d.routerError ? 'Router: ' + d.routerError : '';
+  setHTML($('stHist'), (d.speedtests || []).slice(0, 8).map(t =>
+    `<tr><td>${when(t.time)}</td><td class="num"><b>${t.down.toFixed(1)}</b> Mbps</td><td class="num"><b>${t.up.toFixed(1)}</b> Mbps</td><td class="num">${Math.round(t.ping)} ms</td><td>${esc(t.colo || '—')}</td></tr>`).join('')
+    || '<tr><td colspan="5" class="empty">No tests yet. Run one above.</td></tr>');
+}
+
+/* speed test (Cloudflare) */
+async function measurePing(n){
+  const t = []; let colo = '';
+  for (let i = 0; i < n; i++){
+    const s = performance.now();
+    const r = await fetch(`${CF}/__down?bytes=0&r=${Math.random()}`, { cache: 'no-store' });
+    await r.arrayBuffer();
+    t.push(performance.now() - s);
+    colo = colo || r.headers.get('cf-meta-colo') || '';
+  }
+  t.shift();   // the first one includes connection setup
+  const sorted = t.slice().sort((a, b) => a - b);
+  const jitter = t.slice(1).reduce((a, v, i) => a + Math.abs(v - t[i]), 0) / Math.max(1, t.length - 1);
+  return { ping: sorted[Math.floor(sorted.length / 2)], jitter, colo };
+}
+async function measureDown(sec, parallel, onRate){
+  let bytes = 0; const ctrl = new AbortController(), start = performance.now(), end = start + sec * 1000;
+  const timer = setTimeout(() => ctrl.abort(), sec * 1000);
+  const one = async () => {
+    while (performance.now() < end){
+      try {
+        const r = await fetch(`${CF}/__down?bytes=50000000&r=${Math.random()}`, { cache: 'no-store', signal: ctrl.signal });
+        const rd = r.body.getReader();
+        for (;;){ const { done, value } = await rd.read(); if (done) break; bytes += value.length; onRate(bytes * 8 / ((performance.now() - start) / 1000) / 1e6); }
+      } catch (e) { if (ctrl.signal.aborted) return; throw e; }
+    }
+  };
+  await Promise.allSettled(Array.from({ length: parallel }, one));
+  clearTimeout(timer);
+  return bytes * 8 / ((Math.min(performance.now(), end) - start) / 1000) / 1e6;
+}
+async function measureUp(sec, parallel, onRate){
+  const chunk = new Uint8Array(1000000); let bytes = 0;
+  const start = performance.now(), end = start + sec * 1000;
+  const one = async () => {
+    while (performance.now() < end){
+      await fetch(`${CF}/__up?r=${Math.random()}`, { method: 'POST', body: chunk, cache: 'no-store' });
+      bytes += chunk.length; onRate(bytes * 8 / ((performance.now() - start) / 1000) / 1e6);
+    }
+  };
+  await Promise.allSettled(Array.from({ length: parallel }, one));
+  return bytes * 8 / ((performance.now() - start) / 1000) / 1e6;
+}
+function setPhase(p){
+  const order = ['ping', 'down', 'up', 'done'], at = order.indexOf(p);
+  document.querySelectorAll('#stPhases li').forEach(li => { const j = order.indexOf(li.dataset.p); li.className = at < 0 ? '' : j < at ? 'done' : j === at ? 'active' : ''; });
+}
+$('stGo').addEventListener('click', async () => {
+  const btn = $('stGo'); btn.disabled = true; btn.classList.add('busy');
+  ['stPing', 'stDown', 'stUp'].forEach(id => $(id).innerHTML = '—'); $('stJitter').textContent = 'Response time';
+  let live = 0, timer = null;
+  const startLive = (phase, id) => { live = 0; timer = setInterval(() => { speedo.set(live, phase); $(id).innerHTML = fmtMbps(live); }, 120); };
+  const stopLive = () => clearInterval(timer);
+  try {
+    setPhase('ping'); speedo.set(0, 'Ping', '…', 'ms'); $('stStatus').textContent = 'Measuring ping…';
+    const p = await measurePing(11);
+    if (!p.colo && internet && internet.publicIp) p.colo = internet.publicIp.colo || '';
+    $('stPing').innerHTML = Math.round(p.ping) + '<span class="unit">ms</span>'; $('stJitter').textContent = `jitter ${p.jitter.toFixed(1)} ms`;
+    speedo.set(0, 'Ping', String(Math.round(p.ping)), 'ms');
+    setPhase('down'); $('stStatus').textContent = 'Measuring download…'; startLive('Download', 'stDown');
+    const down = await measureDown(10, 4, r => { live = r; }); stopLive();
+    $('stDown').innerHTML = fmtMbps(down); speedo.set(down, 'Download');
+    setPhase('up'); $('stStatus').textContent = 'Measuring upload…'; startLive('Upload', 'stUp');
+    const up = await measureUp(10, 3, r => { live = r; }); stopLive();
+    $('stUp').innerHTML = fmtMbps(up); speedo.set(down, 'Done · download');
+    setPhase('done'); $('stStatus').textContent = `Done · tested against Cloudflare ${p.colo || ''}`;
+    await post('/api/speedtest', { down, up, ping: p.ping, jitter: p.jitter, colo: p.colo });
+    toast('Speed test finished', `${mbpsTxt(down)} down · ${mbpsTxt(up)} up · ${Math.round(p.ping)} ms ping`, 'good', 'zap');
+    pollInternet(true);
+  } catch (e) {
+    stopLive(); setPhase('none'); speedo.set(0, 'Failed', '—');
+    $('stStatus').textContent = 'Speed test failed: ' + e.message + ' (is the internet working?)';
+  } finally { btn.disabled = false; btn.classList.remove('busy'); }
+});
+
+/* =================================================================== usage */
+function renderUsage(){
+  if (!usage) return;
+  const days = usage.days || {};
+  const get = k => days[k] || { rx: 0, tx: 0 };
+  const sumRange = n => { let rx = 0, tx = 0; for (let i = 0; i < n; i++){ const d = new Date(); d.setDate(d.getDate() - i); const u = get(dayKey(d)); rx += u.rx; tx += u.tx; } return { rx, tx }; };
+  const yd = new Date(); yd.setDate(yd.getDate() - 1);
+  const now = new Date(); let mrx = 0, mtx = 0;
+  for (const [k, u] of Object.entries(days)) if (k.startsWith(dayKey(now).slice(0, 7))){ mrx += u.rx; mtx += u.tx; }
+  const put = (id, u) => { tween($(id), u.rx + u.tx, v => fmtBytes(v, true)); setHTML($(id + 'S'), `${ic('down')} ${fmtBytes(u.rx)} &nbsp; ${ic('up')} ${fmtBytes(u.tx)}`); };
+  put('uToday', get(dayKey(now))); put('uYest', get(dayKey(yd))); put('u7', sumRange(7)); put('uMonth', { rx: mrx, tx: mtx });
+  const items = [];
+  for (let i = 29; i >= 0; i--){
+    const d = new Date(); d.setDate(d.getDate() - i); const u = get(dayKey(d));
+    items.push({ label: d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }), values: [u.rx, u.tx], title: d.toDateString() });
+  }
+  const used = items.filter(it => it.values[0] + it.values[1] > 0);
+  if (used.length){
+    const big = used.reduce((a, b) => (b.values[0] + b.values[1] > a.values[0] + a.values[1] ? b : a));
+    $('uStats').textContent = `Average ${fmtBytes(used.reduce((a, it) => a + it.values[0] + it.values[1], 0) / used.length)} a day over ${used.length} day${used.length > 1 ? 's' : ''} · biggest: ${big.label} (${fmtBytes(big.values[0] + big.values[1])})`;
+  }
+  if (activeTab === 'usage') barChart($('chUsage'), items, { colors: ['--s1', '--s2'], names: ['download', 'upload'], fmt: v => fmtBytes(v), bytes: true,
+    aria: () => `Data used per day for 30 days. ${$('uStats').textContent}` });
+}
+
+/* =================================================================== apps */
+const OWNERS = [[/1e100\.net|google|gvt\d|youtube|ytimg/i, 'Google'], [/fbcdn|facebook|whatsapp|instagram/i, 'Meta'], [/microsoft|msedge|azure|windows|office|live\.com|msn|bing|skype|xbox/i, 'Microsoft'],
+  [/cloudfront/i, 'Amazon CloudFront'], [/amazonaws|amazon/i, 'Amazon'], [/akamai/i, 'Akamai'], [/cloudflare/i, 'Cloudflare'], [/spotify/i, 'Spotify'], [/roblox|rbxcdn/i, 'Roblox'],
+  [/github/i, 'GitHub'], [/anthropic|claude/i, 'Anthropic'], [/apple|icloud/i, 'Apple'], [/netflix|nflx/i, 'Netflix'], [/tiktok|bytedance/i, 'TikTok'], [/fastly/i, 'Fastly']];
+function isPrivateIp(ip){ return /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|fe80:|fd|fc)/i.test(ip); }
+function hostLabel(r){
+  if (isPrivateIp(r.ip)) return 'Your home network';
+  const o = OWNERS.find(([re]) => re.test(r.host || ''));
+  return o ? o[1] : (r.host ? r.host.split('.').slice(-2).join('.') : r.ip);
+}
+const upDown = (rx, tx) => (rx == null && tx == null) ? '<span class="sub">—</span>'
+  : `<b>${fmtBytes((rx || 0) + (tx || 0))}</b><div class="sub nowrap" style="font-size:11.5px">↓ ${fmtBytes(rx || 0)} · ↑ ${fmtBytes(tx || 0)}</div>`;
+function jumpToApp(name){
+  appsOpen.add(name);
+  goTo('apps', () => {
+    $('appsBody')._h = null; renderApps();
+    const el = [...document.querySelectorAll('#appsBody details')].find(x => x.dataset.app === name);
+    if (el){ const tr = el.closest('tr'); tr.scrollIntoView({ block: 'center', behavior: fxOn() ? 'smooth' : 'auto' }); tr.classList.add('flash'); }
+  });
+}
+function renderApps(){
+  $('appsErr').textContent = appsErr || '';
+  if (!apps) return;
+  const now = apps.now || [];
+  tween($('aCount'), now.filter(a => a.conns).length, v => String(Math.round(v)));
+  $('aCountS').textContent = now.slice(0, 3).map(a => a.name).join(', ') + (now.length > 3 ? '…' : '');
+  const byConns = [...now].sort((a, b) => b.conns - a.conns);
+  tween($('aConns'), apps.totalConns, v => v == null ? '—' : String(Math.round(v)));
+  $('aConnsS').textContent = byConns.length ? `${byConns[0].name} has the most (${byConns[0].conns})` : '';
+  $('appsUpdated').textContent = (apps.network ? `On ${apps.network} · ` : '') + 'updated ' + new Date(apps.updated).toLocaleTimeString();
+  const dayData = a => (a.rxToday || 0) + (a.txToday || 0);
+  const ranked = [...now].sort((a, b) => dayData(b) - dayData(a) || b.conns - a.conns);   // biggest data user first
+  const maxDay = Math.max(1, ...ranked.map(dayData));
+  setHTML($('appsBody'), ranked.length ? ranked.map(a => {
+    const groups = {};
+    for (const r of a.remotes){ const l = hostLabel(r); groups[l] = (groups[l] || 0) + r.count; }
+    const hosts = Object.keys(groups);
+    const talk = hosts.slice(0, 3).map(hn => chip(hn, 'mini')).join(' ') + (hosts.length > 3 ? ` <span class="sub">+${hosts.length - 3}</span>` : '');
+    const detail = a.remotes.map(r => `<tr><td>${esc(r.host || '—')}</td><td class="mono">${esc(r.ip)}</td><td class="mono">${esc(r.ports.join(', '))}</td><td class="num">${r.count}</td></tr>`).join('')
+      + (a.remoteCount > a.remotes.length ? `<tr><td colspan="4" class="sub">…and ${a.remoteCount - a.remotes.length} more</td></tr>` : '');
+    const used = a.rxToday == null && a.txToday == null ? '<span class="sub">—</span>'
+      : `<div class="cell-bar">${meter(dayData(a) / maxDay * 100, '--s1')}<span class="num">${fmtBytes(dayData(a))}</span></div><div class="sub" style="font-size:11.5px">↓ ${fmtBytes(a.rxToday || 0)} · ↑ ${fmtBytes(a.txToday || 0)}</div>`;
+    return `<tr><td><details data-app="${esc(a.name)}"${appsOpen.has(a.name) ? ' open' : ''}><summary>${ic('chevron', 'chev')}<span class="ava" style="--k:var(${avaColor(a.key || a.name)})">${mono(a.name)}</span><span><b>${esc(a.name)}</b><div class="sub mono" style="font-size:11px">${esc(a.exe)}.exe</div></span></summary>
+        ${a.remotes.length ? `<table class="inner"><thead><tr><th>Server</th><th>Address</th><th>Port</th><th>Conns</th></tr></thead><tbody>${detail}</tbody></table>` : '<div class="inner sub">No open connections right now.</div>'}</details></td>
+      <td>${used}</td>
+      <td class="num">${a.conns || '<span class="sub">0</span>'}</td><td>${talk || '<span class="sub">—</span>'}</td><td class="num">${fmtDur(a.todaySec)}</td></tr>`;
+  }).join('') : '<tr><td colspan="5" class="empty">No apps are online right now.</td></tr>');
+
+  const sel = $('appsDay'), keys = Object.keys(apps.days || {}).sort().reverse();
+  const cur = sel.value || keys[0];
+  const label = k => k === dayKey(new Date()) ? 'Today' : new Date(k + 'T12:00').toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+  const opts = keys.map(k => `<option value="${k}"${k === cur ? ' selected' : ''}>${label(k)}</option>`).join('');
+  if (sel._h !== opts){ sel._h = opts; sel.innerHTML = opts; }
+  const rows = Object.entries((apps.days || {})[sel.value] || {}).sort((a, b) => b[1].seconds - a[1].seconds);
+  const max = Math.max(1, ...rows.map(r => r[1].seconds));
+  const t = ms => ms ? new Date(ms).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) : '—';
+  setHTML($('appsDayBody'), rows.length ? rows.map(([name, d]) => `<tr><td><div class="nm"><span class="ava" style="--k:var(${avaColor(name)});width:28px;height:28px;font-size:12px;border-radius:9px">${mono(name)}</span><b>${esc(name)}</b></div></td>
+      <td><div class="cell-bar">${meter(d.seconds / max * 100, '--s1')}<span class="num">${fmtDur(d.seconds)}</span></div></td>
+      <td class="num">${t(d.firstSeen)}</td><td class="num">${t(d.lastSeen)}</td><td class="num">${d.peakConns}</td></tr>`).join('')
+    : '<tr><td colspan="5" class="empty">Nothing recorded for this day.</td></tr>');
+}
+$('appsBody').addEventListener('toggle', e => { const n = e.target.dataset && e.target.dataset.app; if (n){ if (e.target.open) appsOpen.add(n); else appsOpen.delete(n); $('appsBody')._h = null; } }, true);
+$('appsDay').addEventListener('change', () => { $('appsDayBody')._h = null; renderApps(); });
+async function pollApps(){
+  try { const r = await getJSON('/api/apps'); apps = r.data; appsErr = r.error || r.usageError; renderApps(); } catch {}
+  setTimeout(pollApps, 5000);
+}
+function renderAppUsage(){
+  const u = appUsage; if (!u) return;
+  $('auErr').textContent = u.error || '';
+  const total = (u.total.rx || 0) + (u.total.tx || 0);
+  const label = $('auRange').selectedOptions[0].textContent;
+  $('auSummary').textContent = `${label}: ${fmtBytes(total)} across ${u.apps.length} apps (↓ ${fmtBytes(u.total.rx || 0)} · ↑ ${fmtBytes(u.total.tx || 0)})`
+    + (u.loadedDays < (u.expectDays ?? 60) ? ` · loading history: ${u.loadedDays} of ${u.expectDays ?? 60} days so far` : '');
+  const max = Math.max(1, ...u.apps.map(a => a.rx + a.tx));
+  setHTML($('auBody'), u.apps.length ? u.apps.slice(0, 40).map(a => {
+    const t = a.rx + a.tx;
+    return `<tr data-key="${esc(a.key)}" tabindex="0" style="cursor:pointer"${a.key === auApp ? ' class="me"' : ''} aria-label="${esc(a.name)}: ${fmtBytes(t)}. Show daily chart.">
+      <td><div class="nm"><span class="ava" style="--k:var(${avaColor(a.key)});width:28px;height:28px;font-size:12px;border-radius:9px">${mono(a.name)}</span><b>${esc(a.name)}</b></div></td>
+      <td class="num">${fmtBytes(a.rx)}</td><td class="num">${fmtBytes(a.tx)}</td>
+      <td><div class="cell-bar">${meter(t / max * 100, '--s1')}<span class="num">${fmtBytes(t)}</span></div></td>
+      <td class="num">${total ? (t / total * 100).toFixed(t / total < .1 ? 1 : 0) + '%' : '—'}</td></tr>`;
+  }).join('') + (u.apps.length > 40 ? `<tr><td colspan="5" class="empty">…and ${u.apps.length - 40} smaller apps</td></tr>` : '')
+    : '<tr><td colspan="5" class="empty">No data recorded for this period yet.</td></tr>');
+  $('auAppBox').hidden = !(auApp && u.series);
+  if (auApp && u.series && activeTab === 'apps'){
+    const nm = (u.apps.find(a => a.key === auApp) || {}).name || auApp;
+    const sum = u.series.reduce((s, d) => s + d.rx + d.tx, 0);
+    $('auAppTitle').textContent = `${nm} · ${fmtBytes(sum)} in 60 days`;
+    barChart($('chAppUsage'), u.series.map(d => {
+      const dt = new Date(d.day + 'T12:00');
+      return { label: dt.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }), values: [d.rx, d.tx], title: dt.toDateString() };
+    }), { colors: ['--s1', '--s2'], names: ['download', 'upload'], fmt: v => fmtBytes(v), bytes: true, aria: () => `${nm}: data per day for 60 days, ${fmtBytes(sum)} in total.` });
+  }
+  if (u.range === 'today') auDay = u;
+  if (auDay){
+    auTop = auDay.apps[0] || null;
+    const t = auDay.total || {}, n = auDay.apps.length;
+    tween($('aDay'), (t.rx || 0) + (t.tx || 0), v => fmtBytes(v, true));
+    $('aDayS').textContent = `↓ ${fmtBytes(t.rx || 0)} · ↑ ${fmtBytes(t.tx || 0)} across ${n} app${n === 1 ? '' : 's'}`;
+  }
+  if (auTop){ $('aTop').textContent = auTop.name; $('aTopS').textContent = `${fmtBytes(auTop.rx + auTop.tx)} (↓ ${fmtBytes(auTop.rx)} · ↑ ${fmtBytes(auTop.tx)})`; }
+}
+async function loadAppUsage(){
+  try {
+    const q = '/api/appusage?range=' + encodeURIComponent($('auRange').value) + (auApp ? '&app=' + encodeURIComponent(auApp) : '');
+    appUsage = await getJSON(q); renderAppUsage();
+    if ($('auRange').value !== 'today'){ auDay = await getJSON('/api/appusage?range=today'); renderAppUsage(); }
+  } catch {}
+}
+async function pollAppUsage(){ await loadAppUsage(); setTimeout(pollAppUsage, 30000); }
+$('auRange').addEventListener('change', loadAppUsage);
+function pickApp(tr){ auApp = auApp === tr.dataset.key ? null : tr.dataset.key; $('auBody')._h = null; loadAppUsage(); }
+$('auBody').addEventListener('click', e => { const tr = e.target.closest('tr[data-key]'); if (tr) pickApp(tr); });
+$('auBody').addEventListener('keydown', e => { if (e.key !== 'Enter' && e.key !== ' ') return; const tr = e.target.closest('tr[data-key]'); if (tr){ e.preventDefault(); pickApp(tr); } });
+
+/* =================================================================== laptop */
+const lvl = (v, warn, bad) => v == null ? '--s1' : v >= bad ? '--bad' : v >= warn ? '--warn' : '--s1';
+function renderLaptop(){
+  $('lErr').textContent = sysErr || '';
+  const s = sys; if (!s) return;
+  ring($('gCpu'), { value: s.cpu, color: lvl(s.cpu, 70, 90), label: 'CPU', display: s.cpu == null ? '—' : `${Math.round(s.cpu)}<small>%</small>` });
+  $('lCpuS').textContent = [s.cpuGhz ? `${s.cpuGhz.toFixed(2)} GHz` : '', `${s.cores} cores / ${s.threads} threads`, `up ${fmtDur(s.uptimeSec)}`].filter(Boolean).join(' · ');
+  const memPct = s.memUsed != null ? s.memUsed / s.memTotal * 100 : null;
+  ring($('gMem'), { value: memPct, color: lvl(memPct, 80, 92), label: 'Memory', display: memPct == null ? '—' : `${Math.round(memPct)}<small>%</small>` });
+  $('lMemS').textContent = memPct == null ? '' : `${fmtBytes(s.memUsed)} of ${fmtBytes(s.memTotal)} in use`;
+  const t = s.tempC;
+  ring($('gTemp'), { value: t == null ? 0 : t - 30, max: 70, color: t == null ? '--muted' : lvl(t, 75, 90), label: 'Temp', display: t == null ? '—' : `${Math.round(t)}<small>°C</small>` });
+  $('lTempS').textContent = t == null ? "This laptop doesn't share a temperature" : t >= 90 ? 'Very hot: close heavy programs, check the vents' : t >= 75 ? 'Warm: working hard' : t >= 60 ? 'Normal under load' : 'Cool and comfortable';
+  const b = s.battery;
+  ring($('gBatt'), b
+    ? { value: b.percent, color: b.percent <= 15 ? '--bad' : b.percent <= 30 ? '--warn' : '--good', label: b.charging ? 'Charging' : b.plugged ? 'Plugged in' : 'Battery', display: `${b.percent}<small>%</small>` }
+    : { value: 0, color: '--muted', label: 'Battery', display: '—' });
+  $('lBattS').textContent = !b ? 'No battery' : b.charging ? 'Charging' : b.plugged ? (b.percent >= 99 ? 'Plugged in, full' : 'Plugged in, not charging') : (b.remainingSec ? `About ${fmtDur(b.remainingSec)} left` : 'On battery');
+  ring($('gGpu'), { value: s.gpu || 0, color: lvl(s.gpu, 80, 95), label: 'GPU', display: s.gpu == null ? '—' : `${Math.round(s.gpu)}<small>%</small>` });
+  $('lGpuS').textContent = s.gpuName || '';
+  tween($('lDisk'), s.diskBusy, v => v == null ? '—' : `${Math.round(v)}<span class="unit">% busy</span>`);
+  $('lDiskBar').style.width = clamp((s.diskBusy || 0) / 100) * 100 + '%';
+  $('lDiskBar').parentElement.style.setProperty('--c', `var(${lvl(s.diskBusy, 70, 90)})`);
+  setHTML($('lDiskS'), `${ic('down')} read ${fmtBytes(s.diskRead || 0)}/s &nbsp; ${ic('up')} write ${fmtBytes(s.diskWrite || 0)}/s`);
+  setHTML($('lDrives'), (s.drives || []).map(d => {
+    const pct = (d.total - d.free) / d.total * 100;
+    return `<div class="drive"><div class="drive-h"><span><b>${esc(d.name)}</b> <span class="sub">${esc(d.label || 'Local disk')}</span></span><span class="sub">${fmtBytes(d.free)} free of ${fmtBytes(d.total)} · ${Math.round(pct)}% used</span></div>${meter(pct, lvl(pct, 85, 95))}</div>`;
+  }).join('') || '<span class="sub">—</span>');
+  if (activeTab === 'laptop'){
+    const h = s.history || [];
+    lineChart($('chSysLoad'), [
+      { label: 'CPU', color: '--s1', get: p => p.cpu, fmt: v => `${Math.round(v)}%` },
+      { label: 'Memory', color: '--s2', get: p => p.mem, fmt: v => `${Math.round(v)}%` },
+      { label: 'GPU', color: '--s3', get: p => p.gpu, fmt: v => `${Math.round(v)}%` },
+    ], { min: 0, max: 100, fmt: v => String(Math.round(v)), data: h, stream: true, area: false, aria: () => `CPU ${Math.round(s.cpu || 0)}%, memory ${Math.round(memPct || 0)}%, GPU ${Math.round(s.gpu || 0)}%.` });
+    lineChart($('chSysTemp'), [{ label: 'Temperature', color: '--s2', get: p => p.temp, fmt: v => `${v.toFixed(1)} °C` }],
+      { min: 30, fitMax: 70, fmt: v => `${Math.round(v)}°`, data: h, stream: true, aria: () => `Temperature, last 5 minutes. Now ${t == null ? 'unknown' : Math.round(t) + ' °C'}.` });
+  }
+  const list = [...(s.processes || [])].sort((a, b) => b[procSort] - a[procSort] || b.mem - a.mem).slice(0, 25);
+  $('lProcS').textContent = `${s.processCount} processes running`;
+  document.querySelectorAll('#tab-laptop th[aria-sort]').forEach(th => th.setAttribute('aria-sort', th.querySelector('.th-b').dataset.sort === procSort ? 'descending' : 'none'));
+  const maxMem = Math.max(1, ...list.map(p => p.mem));
+  setHTML($('lProcBody'), list.map(p => `<tr><td><div class="nm"><span class="ava" style="--k:var(${avaColor(p.exe)});width:30px;height:30px;font-size:12px;border-radius:9px">${mono(p.name)}</span><span><b>${esc(p.name)}</b><div class="sub mono" style="font-size:11px">${esc(p.exe)}.exe</div></span></div></td>
+    <td><div class="cell-bar">${meter(p.cpu, lvl(p.cpu, 15, 40), 'thin')}<span class="num">${p.cpu.toFixed(1)}%</span></div></td>
+    <td><div class="cell-bar">${meter(p.mem / maxMem * 100, lvl(p.mem / s.memTotal * 100, 10, 25), 'thin')}<span class="num">${fmtBytes(p.mem)}</span></div></td>
+    <td class="num">${p.gpu ? p.gpu.toFixed(0) + '%' : '<span class="sub">—</span>'}</td>
+    <td class="num">${p.count}</td>
+    <td><div class="actions">${p.mine ? `<button class="btn sm danger" type="button" data-end="${esc(p.exe)}" data-name="${esc(p.name)}">${ic('power')}End task</button>` : ''}</div></td></tr>`).join(''));
+}
+document.querySelectorAll('#tab-laptop .th-b').forEach(b => b.addEventListener('click', () => { procSort = b.dataset.sort; renderLaptop(); }));
+$('lProcBody').addEventListener('click', async e => {
+  const btn = e.target.closest('button[data-end]'); if (!btn) return;
+  if (!confirm(`End ${btn.dataset.name} (${btn.dataset.end}.exe)?\n\nAll its windows close immediately and unsaved work is lost.`)) return;
+  btn.disabled = true;
+  try { const r = await post('/api/endtask', { exe: btn.dataset.end }); if (!r.ok) throw new Error(r.error || 'Failed'); flash('lOk', 'lErr', r.message); }
+  catch (err) { flash('lOk', 'lErr', '', err); btn.disabled = false; }
+});
+async function pollSystem(){
+  try { const r = await getJSON('/api/system'); sys = r.data; sysErr = r.error; renderLaptop(); } catch {}
+  setTimeout(pollSystem, 2000);
+}
+
+/* =================================================================== FUP & whole house */
+// Whole-house figures come from the router's fibre counter (see house.ps1). Sizes here are
+// decimal (1 TB = 1000 GB), the way the FUP is sold.
+let house = null, houseTimer = 0, houseBusy = false, fupTouched = false;
+function fmtDec(b, html){
+  if (!num(b)) return '—';
+  const u = ['B', 'KB', 'MB', 'GB', 'TB']; let i = 0, v = Math.max(0, +b);
+  while (v >= 1000 && i < u.length - 1){ v /= 1000; i++; }
+  const n = String(+v.toFixed(v >= 100 || i === 0 ? 0 : v >= 10 ? 1 : 2));
+  return html === 'small' ? `${n}<small>${u[i]}</small>` : html ? `${n}<span class="unit">${u[i]}</span>` : `${n} ${u[i]}`;
+}
+const dayDate = k => new Date(k + 'T00:00');
+const dShort = d => (typeof d === 'string' ? dayDate(d) : new Date(d)).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+const pctTxt = p => p < 10 ? p.toFixed(1) : String(Math.round(p));
+function renderFup(){
+  if (!house || !house.fup) return;
+  const f = house.fup, st = house.settings || {}, pct = f.pct || 0;
+  const cls = pct >= 90 ? 'bad' : pct >= 75 ? 'warn' : 'good';
+  const cf = $('chipFup');
+  cf.className = `chip ${cls}`;
+  setHTML(cf, `${ic('home')}<span>FUP</span><b>${pctTxt(pct)}%</b>`);
+  cf.title = `Fair usage this cycle: ${fmtDec(f.used)} of ${fmtDec(f.limit)} used`;
+  if (activeTab !== 'fup') return;
+
+  const lastDay = dayDate(f.cycleEnd); lastDay.setDate(lastDay.getDate() - 1);
+  const resetTxt = dShort(f.cycleEnd), hitTxt = f.hitAt ? new Date(f.hitAt).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' }) : '';
+  ring($('fupRing'), { hero: true, value: Math.min(100, pct), max: 100, color: `--${cls}`, label: 'of FUP used', display: `${pctTxt(pct)}<small>%</small>`, text: `${pct.toFixed(1)}% of the FUP used` });
+  $('fupCycle').textContent = `This cycle · ${dShort(f.cycleStart)} – ${dShort(lastDay)} · day ${Math.min(f.daysTotal, Math.floor(f.daysElapsed) + 1)} of ${f.daysTotal}`;
+  setHTML($('fupUsed'), `${fmtDec(f.used, true)}<span class="of">of ${fmtDec(f.limit)}</span>`);
+  const paceChip = !f.paceReady ? chip('Forecast after a day of counting', '', 'clock')
+    : f.hitAt ? chip(`Runs out ${hitTxt} at this pace`, 'bad dot') : chip(`On pace for ${fmtDec(f.projected)}`, 'good dot');
+  setHTML($('fupChips'), [paceChip, chip(f.countUpload ? 'Download + upload' : 'Download only', '', 'chart'), st.adjusted ? chip("Includes Safaricom's figure", 'acc', 'check') : ''].join(''));
+  setHTML($('fLeft'), fmtDec(f.remaining, 'small'));
+  setHTML($('fSafe'), fmtDec(f.safePerDay, 'small'));
+  setHTML($('fAvg'), f.paceReady ? fmtDec(f.avgPerDay, 'small') : '—<small>after a day</small>');
+  const dl = Math.max(1, Math.ceil(f.daysLeft));
+  setHTML($('fReset'), `${esc(resetTxt)}<small>in ${dl} day${dl === 1 ? '' : 's'}</small>`);
+
+  // this laptop vs everyone else, this cycle
+  const lap = f.laptop || 0, oth = f.others || 0, tot = lap + oth, share = v => tot > 0 ? ` · ${Math.round(v / tot * 100)}%` : '';
+  setHTML($('fWhoBar'), tot > 0 ? `<i style="flex-grow:${lap};--c:var(--s2)"></i><i style="flex-grow:${oth};--c:var(--s3)"></i>` : '');
+  const rows = [['This laptop', fmtDec(lap) + share(lap)], ['Everyone else', fmtDec(oth) + share(oth)]];
+  if (f.adjust > 0) rows.push(['Before counting began', `${fmtDec(f.adjust)} (Safaricom's figure)`]);
+  else if (f.adjust < 0) rows.push(['Correction', `−${fmtDec(-f.adjust)} (Safaricom's figure)`]);
+  rows.push(['Counting since', house.since ? when(house.since) : '—']);
+  setHTML($('fWho'), rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join(''));
+  $('fPace').textContent = !f.paceReady
+    ? `A forecast appears once the dashboard has counted for a full day. Until then, about ${fmtDec(f.safePerDay)} a day keeps the house inside the FUP.`
+    : f.hitAt
+    ? `At this pace the house reaches ${fmtDec(f.limit)} on ${hitTxt}. Keep to about ${fmtDec(f.safePerDay)} a day to last until it resets on ${resetTxt}.`
+    : `At this pace the house uses about ${fmtDec(f.projected)} by ${dShort(lastDay)}, inside the ${fmtDec(f.limit)} FUP.`;
+
+  // live speed, read from the router every 2 s while this tab is open
+  const L = house.live || [], s = L[L.length - 1], fresh = !!s && Date.now() - s.t < 12000;
+  const oDown = p => Math.max(0, p.down - p.ldown), oUp = p => Math.max(0, p.up - p.lup), mb = v => v * 8 / 1e6;
+  tween($('fHouseDown'), fresh ? s.down : null, fmtRate); tween($('fHouseUp'), fresh ? s.up : null, fmtRate); tween($('fOthersDown'), fresh ? oDown(s) : null, fmtRate);
+  $('fHouseDownS').textContent = fresh ? `This laptop ${rateTxt(s.ldown)} · everyone else ${rateTxt(oDown(s))}` : house.error ? 'The router is not answering' : 'Starting…';
+  $('fHouseUpS').textContent = fresh ? `This laptop ${rateTxt(s.lup)} · everyone else ${rateTxt(oUp(s))}` : '';
+  $('fOthersDownS').textContent = fresh ? `Phones, TVs and other computers · uploading ${rateTxt(oUp(s))}` : '';
+  setChip($('fLiveChip'), fresh ? 'Live' : house.error ? 'No router' : 'Waiting', fresh ? 'acc' : house.error ? 'bad' : '');
+  spark($('spHouseDown'), L, p => mb(p.down), '--s1', { min: 0, fitMax: .5 });
+  spark($('spHouseUp'), L, p => mb(p.up), '--s1', { min: 0, fitMax: .5 });
+  spark($('spOthersDown'), L, p => mb(oDown(p)), '--s3', { min: 0, fitMax: .5 });
+  const series = (all, mine) => [
+    { label: 'Whole house', color: '--s1', get: p => mb(all(p)), fmt: mbpsTxt },
+    { label: 'This laptop', color: '--s2', get: p => mb(mine(p)), fmt: mbpsTxt },
+    { label: 'Everyone else', color: '--s3', get: p => mb(Math.max(0, all(p) - mine(p))), fmt: mbpsTxt },
+  ];
+  lineChart($('chHouseDown'), series(p => p.down, p => p.ldown), { data: L, min: 0, fitMax: 1, fmt: axMbps, stream: true, area: false, gap: 10000,
+    aria: () => `Whole-house download, last 5 minutes. Now ${fresh ? rateTxt(s.down) : 'unknown'}.` });
+  lineChart($('chHouseUp'), series(p => p.up, p => p.lup), { data: L, min: 0, fitMax: 1, fmt: axMbps, stream: true, area: false, gap: 10000,
+    aria: () => `Whole-house upload, last 5 minutes. Now ${fresh ? rateTxt(s.up) : 'unknown'}.` });
+
+  // per day this cycle
+  const today = dayKey(new Date());
+  const items = (f.days || []).map(d => {
+    const all = d.rx + (f.countUpload ? d.tx : 0), mine = Math.min(all, d.lrx + (f.countUpload ? d.ltx : 0));
+    return { label: dShort(d.day), title: dayDate(d.day).toDateString(), values: [mine, Math.max(0, all - mine)], hl: d.day === today };
+  });
+  const used = items.filter(it => it.values[0] + it.values[1] > 0);
+  if (used.length){
+    const big = used.reduce((a, b) => (b.values[0] + b.values[1] > a.values[0] + a.values[1] ? b : a));
+    $('fDaysS').textContent = `Biggest day: ${big.label} (${fmtDec(big.values[0] + big.values[1])}) · a safe day is about ${fmtDec(f.safePerDay)}`;
+  } else $('fDaysS').textContent = 'Nothing counted yet this cycle.';
+  barChart($('chFupDays'), items, { colors: ['--s2', '--s3'], hlColor: '--s2', names: ['this laptop', 'everyone else'], fmt: v => fmtDec(v), tick: v => fmtDec(v), minMax: 1e9,
+    aria: () => `Whole-house data per day this cycle. ${$('fDaysS').textContent}` });
+
+  // settings (left alone while being edited)
+  if (!fupTouched){ $('fupLimit').value = st.limitGB ?? ''; $('fupDay').value = String(st.cycleDay ?? 28); $('fupUp').checked = st.countUpload !== false; }
+  $('fupClear').hidden = !st.adjusted;
+
+  const how = [
+    'The router counts everything the whole house sends and receives over the fibre, from every phone, TV and computer. The dashboard reads that count every minute, and every 2 seconds while this page is open.',
+    house.since && house.since > dayDate(f.cycleStart).getTime() + 3600000
+      ? `Counting began ${when(house.since)}, after this cycle started, so its first hours are missing. Type Safaricom's figure into FUP settings to include them.`
+      : `Counting since ${house.since ? when(house.since) : 'just now'}.`,
+    "The router's own count goes back to zero when it restarts, so the dashboard keeps the running total, but only while this laptop is on and awake.",
+    '"Everyone else" is the house total minus this laptop. Once the phone app is ready it will be split by person.',
+  ];
+  for (const g of (house.lost || []).slice(-3)) how.push(`Not counted: ${when(g.from)} – ${when(g.to)} (the router restarted while this laptop was off).`);
+  setHTML($('fupHow'), how.map(t => `<li>${esc(t)}</li>`).join(''));
+  $('fupRouterErr').textContent = house.error ? `Can't read the router right now: ${house.error}` : '';
+}
+async function pollHouse(){
+  clearTimeout(houseTimer);
+  if (houseBusy) return;
+  houseBusy = true;
+  const live = activeTab === 'fup' && !document.hidden;
+  try { house = await getJSON('/api/house' + (live ? '?live=1' : '')); renderFup(); } catch {}
+  houseBusy = false;
+  houseTimer = setTimeout(pollHouse, activeTab === 'fup' && !document.hidden ? 2000 : 15000);
+}
+function kickHouse(){ if (!houseBusy) pollHouse(); }
+document.addEventListener('visibilitychange', () => { if (!document.hidden && activeTab === 'fup') kickHouse(); });
+$('fupDay').innerHTML = Array.from({ length: 28 }, (_, i) => `<option value="${i + 1}">${i + 1}</option>`).join('');
+['fupLimit', 'fupDay', 'fupUp'].forEach(id => $(id).addEventListener('input', () => { fupTouched = true; }));
+async function saveFup(body){
+  try {
+    const r = await post('/api/house/settings', body); if (!r.ok) throw new Error(r.error || 'Failed');
+    fupTouched = false; $('fupUsedIn').value = ''; flash('fupOk', 'fupErr', r.message); kickHouse();
+  } catch (e) { flash('fupOk', 'fupErr', '', e); }
+}
+$('fupSave').addEventListener('click', () => {
+  const body = { limitGB: $('fupLimit').value, cycleDay: $('fupDay').value, countUpload: $('fupUp').checked };
+  const u = $('fupUsedIn').value.trim(); if (u !== '') body.usedGB = u;
+  saveFup(body);
+});
+$('fupClear').addEventListener('click', () => saveFup({ clearAdjust: true }));
+
+/* =================================================================== polling */
+function renderAll(){ renderStatus(); renderFup(); renderNetworks(); renderDevices(); renderInternet(); renderUsage(); renderApps(); renderAppUsage(); renderLaptop(); }
+async function pollStatus(){
+  try {
+    const r = await getJSON('/api/status');
+    if (r.status){
+      current = r.status;
+      if (!hist.length || hist[hist.length - 1].t !== r.status.time){
+        const last = hist[hist.length - 1];
+        const p = { t: r.status.time, rssi: r.status.rssi, pingNet: r.status.pingNet, pingGw: r.status.pingGateway, down: null, up: null };
+        if (last && last._rx != null && r.status.rxBytes != null){
+          const dt = (p.t - last.t) / 1000;
+          if (dt > 0 && dt < 30){ p.down = Math.max(0, (r.status.rxBytes - last._rx) / dt); p.up = Math.max(0, (r.status.txBytes - last._tx) / dt); }
+        }
+        p._rx = r.status.rxBytes; p._tx = r.status.txBytes;
+        hist.push(p);
+        while (hist.length && hist[0].t < Date.now() - WINDOW_MS - 10000) hist.shift();
+      }
+      renderStatus();
+    }
+    const o = r.currentOutage;
+    $('outageBanner').hidden = !o;
+    $('outageText').textContent = o ? `Internet is down right now (${o.cause}), since ${new Date(o.start).toLocaleTimeString()}.` : '';
+    $('dot').className = 'pulse'; $('liveText').textContent = 'Live · ' + new Date().toLocaleTimeString();
+  } catch (e) {
+    $('dot').className = 'pulse off'; $('liveText').textContent = 'Server not running';
+  }
+  setTimeout(pollStatus, 2000);
+}
+async function pollDevices(once){
+  try { devState = await getJSON('/api/devices'); renderDevices(); } catch {}
+  if (once !== true) setTimeout(pollDevices, 5000);
+}
+async function pollNetworks(){ try { networks = await getJSON('/api/networks'); renderNetworks(); } catch {} setTimeout(pollNetworks, 10000); }
+async function pollInternet(once){ try { internet = await getJSON('/api/internet'); renderInternet(); } catch {} if (once !== true) setTimeout(pollInternet, 10000); }
+async function pollUsage(){ try { usage = await getJSON('/api/usage'); renderUsage(); } catch {} setTimeout(pollUsage, 15000); }
+async function pollEvents(){
+  try {
+    const r = await getJSON('/api/events?since=' + lastEventId);
+    if (r.events.length){
+      events = events.concat(r.events).slice(-100);
+      if (eventsPrimed) r.events.forEach(e => { const [icn, cls] = EVT[e.type] || ['info', 'acc']; toast(e.title, e.text, cls === 'acc' ? 'info' : cls, icn); });
+      renderFeed();
+    }
+    lastEventId = r.latest; eventsPrimed = true;
+  } catch {}
+  setTimeout(pollEvents, 5000);
+}
+function tickClock(){ $('clock').textContent = new Date().toLocaleTimeString(); }
+
+/* =================================================================== start */
+document.querySelectorAll('.tab').forEach(s => s.querySelectorAll('.grid > .card').forEach((c, i) => c.style.setProperty('--i', i)));
+speedo.init();
+applyPrefs();
+tickClock(); setInterval(tickClock, 1000);
+requestAnimationFrame(loop);
+(async () => {
+  try {
+    const h = await getJSON('/api/history');
+    hist = (h || []).filter(Boolean).map(p => ({ t: p.t, rssi: p.rssi, pingNet: p.pingNet, pingGw: p.pingGw, down: p.down, up: p.up }));
+  } catch {}
+  showTab();
+  pollStatus(); pollHouse(); pollDevices(); pollNetworks(); pollInternet(); pollUsage(); pollEvents(); pollApps(); pollAppUsage(); pollSystem();
+})();
+</script>
+</body>
+</html>

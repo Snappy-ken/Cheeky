@@ -1,0 +1,10 @@
+# Private - never commit:
+# the router's admin login
+router.json
+# everything the dashboard records about this network (devices, usage, outages, backups)
+data/
+
+# local leftovers
+*.etl
+*.tmp
+.superpowers/
