@@ -10,3 +10,11 @@ data/
 .superpowers/
 # Claude Code's per-laptop settings
 .claude/settings.local.json
+
+# phone app build output and this laptop's Android SDK path
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.idea/
+android/.kotlin/

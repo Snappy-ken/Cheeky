@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dark, no title bar: the dashboard fills the screen. -->
+    <style name="Theme.WifiDashboard" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/dash_bg</item>
+        <item name="android:colorAccent">@color/dash_accent</item>
+        <item name="android:statusBarColor">@color/dash_bg</item>
+        <item name="android:navigationBarColor">@color/dash_bg</item>
+    </style>
+</resources>

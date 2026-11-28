@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The laptop serves the dashboard on the home Wi-Fi over plain http (no internet involved),
+     so the app must be allowed to use http. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>
