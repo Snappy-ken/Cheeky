@@ -8,3 +8,5 @@ data/
 *.etl
 *.tmp
 .superpowers/
+# Claude Code's per-laptop settings
+.claude/settings.local.json
