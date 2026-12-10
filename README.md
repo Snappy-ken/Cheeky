@@ -4,7 +4,7 @@
 
 A Windows app that watches your whole home Wi-Fi live: how fast it is, who's using it, and how close the house is to the Fair Usage Policy (FUP) limit. Built because Safaricom's FUP kept sneaking up on me 😤
 
-![FUP page](images/fup.png)
+![FUP page](fup.png)
 
 ---
 
@@ -45,7 +45,7 @@ A Windows app that watches your whole home Wi-Fi live: how fast it is, who's usi
 
 | FUP | Devices |
 |---|---|
-| ![FUP page](images/fup.png) | ![Devices page](images/devices.png) |
+| ![FUP page](fup.png) | ![Devices page](devices.png) |
 
 *(Private info like IP and MAC addresses is blurred.)*
 
