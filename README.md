@@ -2,7 +2,7 @@
 
 > *"Who finished the bundle?!"* 🕵️ This app tells you the truth.
 
-A Python app that watches your whole home Wi-Fi live: how fast it is, who's using it, and how close the house is to the Fair Usage Policy (FUP) limit. Built because Safaricom's FUP kept sneaking up on me 😤
+A Windows app that watches your whole home Wi-Fi live: how fast it is, who's using it, and how close the house is to the Fair Usage Policy (FUP) limit. Built because Safaricom's FUP kept sneaking up on me 😤
 
 ![FUP page](images/fup.png)
 
@@ -29,9 +29,14 @@ A Python app that watches your whole home Wi-Fi live: how fast it is, who's usin
 - Full device list with **band** and **how long each device has been online**
 - **Rename**, **schedule**, **block** or **forget** any device 🚫
 
+### 📱 Phone App
+- An **Android app** so you can check the dashboard from your phone on the home Wi-Fi
+- Only **paired phones** can get in 🔒
+
 ### 🧭 More
 - 7 pages: Overview, FUP, Devices, Internet, Data usage, Apps, Laptop
 - Router connection status, ping and signal in the top bar
+- Runs quietly in the background with a **tray icon**
 - Quick search with **Ctrl + K** ⌨️
 
 ---
@@ -49,55 +54,64 @@ A Python app that watches your whole home Wi-Fi live: how fast it is, who's usin
 ## 🧠 How It Works
 
 ```
-Router  +  this laptop's network card
+Router (Huawei HG8145V6)  +  this laptop
         │
         ▼
-  Collector  ──►  reads traffic and connected devices
+  Background workers  ──►  collector.ps1, worker.ps1, apps.ps1
+        │                  read traffic, devices and app usage
+        ▼
+  server.ps1  ──►  small local web server (port 8765)
         │
         ▼
-  SQLite database  ──►  stores usage history for the FUP cycle
-        │
-        ▼
-  Dashboard  ──►  FUP gauge, live charts, device radar
+  index.html  ──►  the dashboard: FUP gauge, live charts, device radar
 ```
+
+- The workers do the slow stuff (asking the router, reading network stats), so the page **never freezes** waiting for them ⚡
+- Everything the app records stays **on your laptop** in a `data/` folder
 
 ---
 
 ## 🛠️ Tech Stack
 
-![Python](https://img.shields.io/badge/Python-3776AB?style=for-the-badge&logo=python&logoColor=white)
-![SQLite](https://img.shields.io/badge/SQLite-003B57?style=for-the-badge&logo=sqlite&logoColor=white)
+![PowerShell](https://img.shields.io/badge/PowerShell-5391FE?style=for-the-badge&logo=powershell&logoColor=white)
+![HTML5](https://img.shields.io/badge/HTML5-E34F26?style=for-the-badge&logo=html5&logoColor=white)
+![JavaScript](https://img.shields.io/badge/JavaScript-F7DF1E?style=for-the-badge&logo=javascript&logoColor=black)
+![Kotlin](https://img.shields.io/badge/Kotlin-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)
 
-- **Python**: the whole backend
-- **psutil**: reads this laptop's network stats
-- **SQLite**: stores usage history in one small file
+- **PowerShell**: the backend, the background workers and the local web server
+- **HTML + JavaScript**: the dashboard itself
+- **Kotlin**: the Android phone app
+- **Pester**: tests for the PowerShell code
 
 ---
 
 ## 🚀 How to Run It
 
+> Works on **Windows** with a **Huawei HG8145V6** router (Safaricom fibre).
+
 **1. Clone the repo**
 ```bash
-git clone https://github.com/snappy-ken/REPO_NAME.git
-cd REPO_NAME
+git clone https://github.com/Snappy-ken/WifiDashboard.git
 ```
 
-**2. Install the libraries**
-```bash
-pip install psutil streamlit
+**2. Start it**
+
+Double-click **`Start Wi-Fi Dashboard.bat`** 🖱️ The dashboard opens at `http://localhost:8765` and a tray icon appears.
+
+**3. Connect your router**
+
+Click **Router login** in the dashboard and enter your router's admin username and password.
+
+> 🔒 Your router login is saved only on your laptop in `router.json`, which is in `.gitignore`, so it is **never uploaded to GitHub**.
+
+**4. (Optional) Open it on your phone**
+
+Run this once as administrator so phones on your home Wi-Fi can connect:
+```powershell
+powershell -ExecutionPolicy Bypass -File setup-phone-access.ps1 -Networks "YOUR_WIFI_NAME"
 ```
 
-**3. Start the collector** (leave this running)
-```bash
-python check.py
-```
-
-**4. Open a second terminal and start the dashboard**
-```bash
-streamlit run dashboard.py
-```
-
-> ⚠️ **Tip:** never name any of your files `psutil.py`. Python will import your file instead of the real library and everything breaks 💀
+**To stop it:** double-click **`Stop Wi-Fi Dashboard.bat`**
 
 ---
 
@@ -107,6 +121,7 @@ streamlit run dashboard.py
 - [x] Read whole-house traffic from the router
 - [x] FUP gauge with forecast and reset countdown
 - [x] Device radar with block / schedule / rename
+- [x] Android phone app
 - [ ] Alerts when the house gets close to the FUP limit 🚨
 - [ ] Ask a local AI (Ollama): *"Why was my Wi-Fi slow today?"* 🤖
 
