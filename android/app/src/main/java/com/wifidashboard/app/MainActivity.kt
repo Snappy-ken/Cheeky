@@ -35,7 +35,8 @@ import java.util.concurrent.TimeUnit
  *
  * It finds the laptop by itself: first at the address that worked last time, then by asking
  * every address on the phone's Wi-Fi for the dashboard (so a new address from the router is
- * no problem). The dashboard's own pairing screen and login cookie do the rest.
+ * no problem). The dashboard's own pairing screen sets a login cookie; the app keeps a copy of
+ * it and hands it to the laptop at whatever address it has now, so the phone pairs only once.
  */
 class MainActivity : Activity() {
 
@@ -127,6 +128,11 @@ class MainActivity : Activity() {
         showStatus("Looking for the laptop on your Wi-Fi…", true)
         val prefs = getPreferences(MODE_PRIVATE)
         val last = prefs.getString("host", DEFAULT_HOST)
+        // Paired before the app kept its own copy: take the login from the address it was made at.
+        if (prefs.getString("token", null) == null) {
+            listOfNotNull(last, DEFAULT_HOST).firstNotNullOfOrNull { tokenAt(it) }
+                ?.let { prefs.edit().putString("token", it).apply() }
+        }
         Thread {
             val found = last?.takeIf { probe(it) } ?: searchWifi()
             runOnUiThread {
@@ -135,10 +141,34 @@ class MainActivity : Activity() {
                 } else {
                     host = found
                     prefs.edit().putString("host", found).apply()
-                    web.loadUrl("http://$found:$PORT/")
+                    val url = "http://$found:$PORT/"
+                    val token = prefs.getString("token", null)
+                    if (token == null) {
+                        web.loadUrl(url)
+                    } else {
+                        // The laptop's address may be new: give the login to this address too.
+                        // Set on every start, so it never runs out (WebView keeps a cookie 400 days at most).
+                        val cookie = "$COOKIE=$token; Path=/; Max-Age=$MAX_AGE; HttpOnly; SameSite=Strict"
+                        CookieManager.getInstance().setCookie(url, cookie) { web.loadUrl(url) }
+                    }
                 }
             }
         }.start()
+    }
+
+    /** The login cookie the dashboard gave this phone at an address, if any. */
+    private fun tokenAt(address: String): String? =
+        CookieManager.getInstance().getCookie("http://$address:$PORT")
+            ?.split(';')?.map { it.trim() }
+            ?.firstOrNull { it.startsWith("$COOKIE=") }
+            ?.substringAfter('=')?.takeIf { it.isNotEmpty() }
+
+    /** Keep a copy of the login (new after pairing), so a new laptop address doesn't need a new code. */
+    private fun keepToken() {
+        val h = host ?: return
+        val token = tokenAt(h) ?: return
+        val prefs = getPreferences(MODE_PRIVATE)
+        if (prefs.getString("token", null) != token) prefs.edit().putString("token", token).apply()
     }
 
     /** Is the Wi-Fi Dashboard answering at this address? (Its /api/whoami answers even before pairing.) */
@@ -191,6 +221,7 @@ class MainActivity : Activity() {
 
         override fun onPageFinished(view: WebView, url: String) {
             if (pageFailed) return
+            keepToken()
             panel.visibility = View.GONE
             web.visibility = View.VISIBLE
         }
@@ -205,5 +236,7 @@ class MainActivity : Activity() {
     private companion object {
         const val PORT = 8765
         const val DEFAULT_HOST = "192.168.100.176"   // the laptop's address when the app was built
+        const val COOKIE = "wd_token"                // the dashboard's login cookie (Web/Api.cs)
+        const val MAX_AGE = 400L * 24 * 60 * 60      // the longest a WebView keeps a cookie
     }
 }

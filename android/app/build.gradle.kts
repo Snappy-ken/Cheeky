@@ -12,8 +12,8 @@ android {
         applicationId = "com.wifidashboard.app"
         minSdk = 26 // Android 8.0 and newer
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
     }
 
     buildTypes {
