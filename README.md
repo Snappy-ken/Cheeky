@@ -32,6 +32,7 @@ A Windows app that watches your whole home Wi-Fi live: how fast it is, who's usi
 ### 📱 Phone App
 - An **Android app** so you can check the dashboard from your phone on the home Wi-Fi
 - Only **paired phones** can get in 🔒
+- Only pair once and continue enjoying
 
 ### 🧭 More
 - 7 pages: Overview, FUP, Devices, Internet, Data usage, Apps, Laptop
